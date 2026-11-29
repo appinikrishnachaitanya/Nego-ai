@@ -49,8 +49,8 @@ fun WelcomeScreen(onContinue: () -> Unit) {
             signingIn = false
             return@rememberLauncherForActivityResult
         }
-        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
         try {
+            val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
             val account = task.getResult(ApiException::class.java)
             val idToken = account.idToken
             if (idToken == null) {
@@ -72,7 +72,7 @@ fun WelcomeScreen(onContinue: () -> Unit) {
             }
         } catch (e: ApiException) {
             signingIn = false
-            signInError = "Google sign-in was cancelled or failed."
+            signInError = "Google sign-in was cancelled or failed (code ${e.statusCode})."
         }
     }
 
