@@ -63,6 +63,54 @@ Market research for this submission, not guesses:
    derived from it does. The Buyer Agent genuinely gets more personal the
    more you use it, on this device alone.
 
+## Why this is a company, not just a demo
+
+**The comp that matters:** PayPal paid **~$4B for Honey** in 2019 — a
+browser extension whose entire product was "find you a better price before
+you check out." That's the precedent for how much the industry values
+anything sitting at the moment just before payment. Nego sits at the same
+moment, one layer deeper: Honey *finds* a discount, Nego *negotiates and
+closes* one, with a cryptographically signed, auditable trail of who
+authorized what.
+
+**Where the open market gap actually is.** "Personal AI shopping assistant"
+is crowded and well-funded (Rufus, Klarna's assistant, Persona, Pally,
+Martin AI). "Shared cart with friends" is crowded and shallow (ShopKitty,
+Friendzy, CoCarting, Crewcart, Shop Together — confirmed by direct research,
+none of them has a negotiation layer). The gap nobody has filled yet:
+**a trust/verification layer for agentic payments that a normal person can
+actually see working.** AP2 is a protocol spec with no visible consumer
+product behind it yet. Nego's Routing Inspector and Signed Mandate card are,
+right now, one of the only places a cryptographic payment mandate is
+*shown*, not just specified. Protocols get adopted by whoever makes them
+legible first — Stripe over raw payment-gateway APIs, Plaid over raw bank
+APIs. This is a bet on being that layer for agentic commerce.
+
+**Three concrete paths forward, ranked by how fast they could actually move:**
+
+1. **PayPal.** Reported to be piloting as a credential provider for AP2
+   right now. A working non-PayPal Android app that signs real mandates and
+   settles against PayPal Sandbox is a live reference implementation of
+   exactly what their agentic-commerce team is trying to prove out
+   industry-wide — the natural next step is getting this in front of that
+   team directly, not waiting for them to find it.
+2. **Google / Firebase.** They donated AP2 to FIDO and run this hackathon.
+   A hybrid-inference, multi-agent, mandate-signing app is the kind of
+   project Firebase DevRel showcases — visibility here is the fastest path
+   to every other conversation.
+3. **The shared-cart apps themselves.** None of ShopKitty, Friendzy,
+   CoCarting, Crewcart, or Shop Together has a negotiation engine. Rather
+   than compete with five funded-but-shallow products, the Buyer
+   Agent / Seller Agent / Mediator pattern in `ai/NegoAgents.kt` is
+   architected as a reusable pattern precisely so it could become *their*
+   negotiation layer — sell the shovel, not another gold pan.
+
+**What actually needs to happen next, in order:** get this specific repo in
+front of (1) and (2) before chasing (3) — a reference implementation with
+no audience behind it is just a demo; the fastest way to make it more than
+that is visibility with the two organizations who already have budget and
+an organizational reason to care about exactly this problem.
+
 ## Firebase, used properly (not just AI Logic)
 
 - **Firebase AI Logic** (`com.google.firebase:firebase-ai` +
