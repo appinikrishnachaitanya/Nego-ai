@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -39,28 +40,38 @@ fun WelcomeScreen(onContinue: () -> Unit) {
     val scope = rememberCoroutineScope()
     var signedInEmail by remember { mutableStateOf<String?>(null) }
     var signInError by remember { mutableStateOf<String?>(null) }
+    var signingIn by remember { mutableStateOf(false) }
 
     val googleSignInLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
-        if (result.resultCode != RESULT_OK) return@rememberLauncherForActivityResult
+        if (result.resultCode != RESULT_OK) {
+            signingIn = false
+            return@rememberLauncherForActivityResult
+        }
         val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
         try {
             val account = task.getResult(ApiException::class.java)
             val idToken = account.idToken
             if (idToken == null) {
+                signingIn = false
                 signInError = "Google didn't return a sign-in token."
                 return@rememberLauncherForActivityResult
             }
             scope.launch {
                 runCatching { NegoAuth.signInWithGoogleIdToken(idToken) }
                     .onSuccess {
+                        signingIn = false
                         signedInEmail = account.email
                         signInError = null
                     }
-                    .onFailure { signInError = it.message ?: "Google sign-in failed." }
+                    .onFailure {
+                        signingIn = false
+                        signInError = it.message ?: "Google sign-in failed."
+                    }
             }
         } catch (e: ApiException) {
+            signingIn = false
             signInError = "Google sign-in was cancelled or failed."
         }
     }
@@ -104,10 +115,21 @@ fun WelcomeScreen(onContinue: () -> Unit) {
             )
         } else {
             OutlinedButton(
-                onClick = { googleSignInLauncher.launch(NegoAuth.googleSignInClient(context).signInIntent) },
+                enabled = !signingIn,
+                onClick = {
+                    signInError = null
+                    signingIn = true
+                    googleSignInLauncher.launch(NegoAuth.googleSignInClient(context).signInIntent)
+                },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Sign in with Google")
+                if (signingIn) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.padding(end = 8.dp).size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                }
+                Text(if (signingIn) "Signing in with Google..." else "Sign in with Google")
             }
             signInError?.let {
                 Text(it, color = NegoRose, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))

@@ -140,6 +140,7 @@ fun CatalogScreen(
         }
     }
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
+    var showHowItWorks by remember { mutableStateOf(false) }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -216,12 +217,49 @@ fun CatalogScreen(
                         unselectedTextColor = NegoTextPrimary,
                         unselectedIconColor = NegoTextPrimary,
                     ),
-                    onClick = { scope.launch { drawerState.close() } },
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        showHowItWorks = true
+                    },
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                 )
             }
         },
     ) {
+        if (showHowItWorks) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showHowItWorks = false },
+                title = { Text("How Nego works") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Your walk-away limit and the seller's floor price are compared in plain Kotlin, " +
+                                "on this phone. Neither number ever enters an AI prompt — the Buyer, Seller, and " +
+                                "Mediator agents only explain decisions that code already made.",
+                            color = NegoTextSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            "Every AI call tries Gemini Nano on-device first, and falls back to the cloud only " +
+                                "when Nano isn't available — check the Routing Inspector to see exactly where " +
+                                "each call actually ran, not a guess.",
+                            color = NegoTextSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            "Once a deal closes, your phone's own hardware key signs a payment mandate capped " +
+                                "at that exact price — the AI drafts messages, but only this device's Keystore " +
+                                "key can authorize a payment.",
+                            color = NegoTextSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showHowItWorks = false }) { Text("Got it", color = NegoViolet) }
+                },
+            )
+        }
         Scaffold(
             topBar = {
                 TopAppBar(

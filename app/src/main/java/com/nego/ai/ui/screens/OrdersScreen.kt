@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nego.ai.ui.components.AgentLaneBadge
 import com.nego.ai.ui.theme.NegoGold
 import com.nego.ai.ui.theme.NegoGoldDim
 import com.nego.ai.ui.theme.NegoRose
@@ -87,6 +88,19 @@ fun OrdersScreen(onBack: () -> Unit, viewModel: OrdersViewModel = viewModel()) {
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                state.insight?.let { insight ->
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = NegoGoldDim),
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AgentLaneBadge(insight.lane)
+                                Text(insight.text, color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
                 items(state.orders, key = { it.id }) { order ->
                     Card(colors = CardDefaults.cardColors(containerColor = NegoSurface), shape = RoundedCornerShape(16.dp)) {
                         Row(Modifier.padding(14.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

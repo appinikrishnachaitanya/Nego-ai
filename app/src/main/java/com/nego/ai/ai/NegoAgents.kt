@@ -334,6 +334,23 @@ object NegoAgents {
         )
     }
 
+    /**
+     * A small hybrid-AI touch on the order history itself, not just the
+     * shopping flow: one line summarizing spending/savings across past
+     * orders. Only ever sees totals already public to the buyer (what they
+     * paid, what they saved) — nothing a seller or merchant wouldn't already
+     * know from the receipt itself.
+     */
+    suspend fun orderInsights(orderCount: Int, totalSavedCents: Int): Result<AgentOutcome> {
+        val prompt = """
+            A shopper has completed $orderCount negotiated purchase(s) using this app, saving a
+            combined ${formatCents(totalSavedCents)} versus listed prices.
+            In ONE short, warm sentence, comment on their negotiating track record so far.
+            Do not invent any other numbers.
+        """.trimIndent()
+        return HybridAgent.run(agent = "Order Insights Agent", task = "Summarize purchase history", prompt = prompt)
+    }
+
     private fun fallbackExplanation(kind: BuyerDecisionKind, productName: String) = when (kind) {
         BuyerDecisionKind.ACCEPT -> "This offer on $productName works — accepting it."
         BuyerDecisionKind.COUNTER -> "Close, but let's ask for a bit more on $productName."
