@@ -36,9 +36,14 @@ fun WelcomeScreen(onContinue: () -> Unit) {
             color = Color.White,
         )
         Text(
-            "\nYour personal agent negotiates on your behalf. Your walk-away " +
-                "price never leaves your phone — Firebase AI Logic runs it on-device " +
-                "first, and the cloud only ever sees what's safe to share.",
+            "\nThe agent that negotiates for you — without knowing your limit.",
+            style = MaterialTheme.typography.headlineMedium,
+            color = Color.White,
+        )
+        Text(
+            "\n• Your walk-away price never leaves this phone.\n" +
+                "• You sign one ceiling; your agent can't spend a cent above it.\n" +
+                "• Sellers get their own agent — so they let yours in.",
             style = MaterialTheme.typography.bodyLarge,
             color = NegoTextSecondary,
         )

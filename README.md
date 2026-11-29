@@ -63,6 +63,24 @@ Market research for this submission, not guesses:
    derived from it does. The Buyer Agent genuinely gets more personal the
    more you use it, on this device alone.
 
+## Positioning: Nego vs. the personal agents that already exist
+
+Meta's **Muse** launched September 8, 2026 with almost our exact pitch —
+"negotiates on your behalf and pays with your card." That's useful: it
+proves the category is real and gives a judge a familiar reference point.
+Here is where it, and the others, still fall short — and what Nego does
+differently in each case:
+
+| Gap in today's personal agents | Evidence | What Nego does instead |
+| --- | --- | --- |
+| **To negotiate for you, they have to know your secrets.** Muse runs in a cloud VM; its promised user-held-key "Confidential VM" hadn't shipped as of this writing. | Meta's own launch materials; coverage notes the privacy claims are unaudited | The walk-away limit is compared in plain Kotlin on the phone and never enters a prompt, a network call, or Firestore. Structural, not promised. |
+| **Consent is per-action pop-ups — or missing entirely.** NPR (Nov 25, 2026) reported agents sending a user's home address to a Marketplace buyer and booking a hotel without consent; a leaked Gemini Spark screen warned it "may... make purchases without asking." | NPR; MarkTechPost/Gemini Spark coverage | **Bounded autonomy.** You sign one open mandate on-device; Autopilot haggles freely inside it and *cryptographically cannot* settle above it — the closed mandate must verify inside the open one. |
+| **Merchants block them.** Amazon blocks Muse, saying its agents didn't identify themselves while browsing. | Public reporting on Amazon vs. Muse | Two-sided by design: the seller runs its own agent, and every deal carries a device-signed mandate a merchant can verify. Merchants are a party to the negotiation, not a site being scraped. |
+| **One-sided.** Muse, OpenAI's Dots and Gemini Spark serve only the buyer. | Product descriptions | Buyer Agent, Seller Agent, and a neutral Mediator that sees only public positions. |
+
+**The one-line frame:** *Muse negotiates for you by knowing everything about
+you. Nego negotiates for you without knowing your limit.*
+
 ## Why this is a company, not just a demo
 
 **The comp that matters:** PayPal paid **~$4B for Honey** in 2019 — a
