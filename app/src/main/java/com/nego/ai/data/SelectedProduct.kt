@@ -10,4 +10,8 @@ package com.nego.ai.data
 object SelectedProduct {
     var name: String? = null
     var listPriceCents: Int? = null
+
+    /** Set once the Buyer Agent accepts a deal, for the Checkout/Receipt screens. */
+    var finalPriceCents: Int? = null
+    var savedCents: Int? = null
 }

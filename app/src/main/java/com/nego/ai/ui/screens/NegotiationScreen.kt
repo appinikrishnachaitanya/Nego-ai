@@ -5,6 +5,7 @@ package com.nego.ai.ui.screens
 import androidx.compose.material3.ExperimentalMaterial3Api
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -123,8 +125,11 @@ fun NegotiationScreen(
                 explanation = state.buyerDecision?.explanation,
                 lane = state.buyerDecision?.lane,
                 personalizationHint = state.personalizationHint,
+                deliveryFeeCents = state.deliveryFeeCents,
+                preferredFulfillment = state.preferredFulfillment,
                 onOfferChange = viewModel::setOffer,
                 onLimitChange = viewModel::setBuyerLimit,
+                onFulfillmentChange = viewModel::setPreferredFulfillment,
                 onRun = viewModel::runBuyerAgent,
             )
 
@@ -166,7 +171,14 @@ fun NegotiationScreen(
                 MandateCard(signed = signed, verified = state.mandateVerified)
             }
 
-            if (state.buyerDecision?.kind == BuyerDecisionKind.ACCEPT) {
+            state.checkoutVerification?.let { verification ->
+                CheckoutVerificationCard(verification, state.deliveryFeeCents)
+            }
+
+            if (state.checkoutVerification?.chosen != null) {
+                state.simulatedOfferCode?.let { code ->
+                    SimulatedOfferCodeCard(code)
+                }
                 Button(
                     onClick = onProceedToCheckout,
                     modifier = Modifier.fillMaxWidth(),
@@ -185,8 +197,11 @@ private fun BuyerAgentCard(
     explanation: String?,
     lane: com.nego.ai.ai.Lane?,
     personalizationHint: String?,
+    deliveryFeeCents: Int,
+    preferredFulfillment: Fulfillment,
     onOfferChange: (Int) -> Unit,
     onLimitChange: (Int) -> Unit,
+    onFulfillmentChange: (Fulfillment) -> Unit,
     onRun: () -> Unit,
 ) {
     Card(
@@ -210,6 +225,27 @@ private fun BuyerAgentCard(
 
             MoneyField("Incoming offer", offerCents, onOfferChange)
             PrivateMoneyField("Your limit", limitCents, onLimitChange, allowVoice = true)
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "At checkout, how do you want it?",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = NegoTextMuted,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FulfillmentChip(
+                        label = "Pickup — no fee",
+                        selected = preferredFulfillment == Fulfillment.PICKUP,
+                        onClick = { onFulfillmentChange(Fulfillment.PICKUP) },
+                    )
+                    FulfillmentChip(
+                        label = "Delivery — +${formatCents(deliveryFeeCents)}",
+                        selected = preferredFulfillment == Fulfillment.DELIVERY,
+                        onClick = { onFulfillmentChange(Fulfillment.DELIVERY) },
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.background(NegoMint.copy(alpha = 0.08f), RoundedCornerShape(14.dp)).padding(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -229,7 +265,7 @@ private fun BuyerAgentCard(
             }
 
             Button(onClick = onRun, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                if (busy) CircularProgressIndicator(modifier = Modifier.height(18.dp), color = Color.White)
+                if (busy) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                 else Text("Ask Buyer Agent")
             }
 
@@ -268,13 +304,13 @@ private fun SellerAgentCard(
             PrivateMoneyField("Your floor", floorCents, onFloorChange)
 
             Button(onClick = onRun, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                if (busy) CircularProgressIndicator(modifier = Modifier.height(18.dp), color = Color.White)
+                if (busy) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                 else Text("Ask Seller Agent")
             }
 
             if (counterCents != null && message != null && lane != null) {
                 Spacer(Modifier.height(2.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     AgentLaneBadge(lane)
                     Text(
                         "Counter: ${formatCents(counterCents)}",
@@ -310,7 +346,7 @@ private fun AutopilotCard(
             )
             Button(onClick = onRun, enabled = !running, modifier = Modifier.fillMaxWidth()) {
                 if (running) {
-                    CircularProgressIndicator(modifier = Modifier.height(18.dp), color = Color.White)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                 } else {
                     Text(if (rounds.isEmpty()) "Sign ceiling & start Autopilot" else "Run Autopilot again")
                 }
@@ -332,11 +368,11 @@ private fun AutopilotCard(
                         color = NegoTextPrimary,
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         AgentLaneBadge(r.sellerLane)
                         Text("Seller: ${r.sellerMessage}", color = NegoGold, style = MaterialTheme.typography.bodyMedium)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         AgentLaneBadge(r.buyerLane)
                         val color = when (r.buyerKind) {
                             BuyerDecisionKind.ACCEPT -> NegoMint
@@ -350,6 +386,127 @@ private fun AutopilotCard(
 
             summary?.let {
                 Text(it, color = NegoGold, style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FulfillmentChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .background(if (selected) NegoViolet else NegoViolet.copy(alpha = 0.10f), RoundedCornerShape(20.dp))
+            .then(Modifier.padding(0.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            color = if (selected) Color.White else NegoViolet,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+        )
+    }
+}
+
+/**
+ * Feature: the item price can be accepted and still fail at checkout once
+ * delivery/pickup terms are added — this is where that full total is
+ * re-checked against the buyer's signed limit, purely in Kotlin, and where
+ * both sides' view of the final terms is shown to match what got signed.
+ */
+@Composable
+private fun CheckoutVerificationCard(verification: com.nego.ai.ui.screens.CheckoutVerification, deliveryFeeCents: Int) {
+    val chosen = verification.chosen
+    val accentColor = if (chosen != null) NegoMint else NegoRose
+    Card(
+        colors = CardDefaults.cardColors(containerColor = NegoSurface),
+        shape = RoundedCornerShape(20.dp),
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Checkout total check", style = MaterialTheme.typography.titleLarge, color = NegoTextPrimary)
+            Text(
+                "Delivery/pickup terms aren't part of the negotiated price — this re-checks the " +
+                    "full total against your signed limit before anything is sent to the seller.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NegoTextSecondary,
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                AgentLaneBadge(verification.lane)
+                Text(
+                    if (chosen != null) "APPROVED" else "DECLINED",
+                    color = accentColor,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                )
+            }
+            Text(verification.explanation, color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
+
+            if (chosen != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(NegoMint.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("Final terms", style = MaterialTheme.typography.labelMedium, color = NegoTextMuted)
+                    Text("${chosen.label} · total ${formatCents(chosen.totalCents)}", color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (verification.termsMatchVerified) "✓ Seller-side check: these exact terms match your signed mandate"
+                        else "✗ Terms don't match the signed mandate — checkout blocked",
+                        color = if (verification.termsMatchVerified) NegoMint else NegoRose,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimulatedOfferCodeCard(code: String) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    Card(
+        colors = CardDefaults.cardColors(containerColor = com.nego.ai.ui.theme.NegoGoldDim),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Simulated seller offer",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                color = NegoTextPrimary,
+            )
+            Text(
+                "ShopSide's real merchant page isn't deployed, so there's no live Deal Rescue " +
+                    "offer to accept. This code stands in for one — copy it into Checkout setup's " +
+                    "\"Seller offer ID\" field to complete the order as a simulated checkout.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NegoTextSecondary,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Text(
+                    code,
+                    color = NegoTextPrimary,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.IconButton(
+                    onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(code)) },
+                ) {
+                    Icon(
+                        Icons.Filled.ContentCopy,
+                        contentDescription = "Copy offer code",
+                        tint = NegoViolet,
+                    )
+                }
             }
         }
     }
@@ -419,12 +576,20 @@ private fun DecisionResult(kind: BuyerDecisionKind, explanation: String, lane: c
         BuyerDecisionKind.COUNTER -> NegoGold to "COUNTER"
         BuyerDecisionKind.WALK_AWAY -> NegoRose to "WALK AWAY"
     }
-    Spacer(Modifier.height(2.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AgentLaneBadge(lane)
-        Text(label, color = color, style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(4.dp))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(color.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            AgentLaneBadge(lane)
+            Text(label, color = color, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        }
+        Text(explanation, color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
     }
-    Text(explanation, color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable

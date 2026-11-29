@@ -54,7 +54,10 @@ fun CheckoutScreen(
         ) {
             when (val s = stage) {
                 is CheckoutStage.Idle, is CheckoutStage.StartingCheckout ->
-                    LoadingRow("Starting PayPal Sandbox checkout…")
+                    LoadingRow(
+                        if (offerId.startsWith("SIM-")) "Completing simulated checkout…"
+                        else "Starting PayPal Sandbox checkout…",
+                    )
 
                 is CheckoutStage.AwaitingApproval -> {
                     Text(
