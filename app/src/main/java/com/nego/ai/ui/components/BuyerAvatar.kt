@@ -5,15 +5,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -48,7 +54,7 @@ import kotlinx.coroutines.launch
  * screen only.
  */
 @Composable
-fun BuyerAvatar(modifier: Modifier = Modifier, initials: String = "B") {
+fun BuyerAvatar(modifier: Modifier = Modifier) {
     var showDialog by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var signingIn by remember { mutableStateOf(false) }
@@ -60,6 +66,8 @@ fun BuyerAvatar(modifier: Modifier = Modifier, initials: String = "B") {
     val user = Firebase.auth.currentUser
     // Recomputed each time refreshKey changes, so sign-out/name edits are reflected immediately.
     @Suppress("UNUSED_EXPRESSION") refreshKey
+    val initials = (user?.displayName?.takeIf { it.isNotBlank() } ?: user?.email)
+        ?.trim()?.firstOrNull()?.uppercaseChar()?.toString() ?: "G"
 
     val googleSignInLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -109,7 +117,18 @@ fun BuyerAvatar(modifier: Modifier = Modifier, initials: String = "B") {
     if (showDialog) {
         AlertDialog(
             onDismissRequest = { showDialog = false },
-            title = { Text(if (user?.isAnonymous == false) "Your account" else "Browsing as a guest") },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(if (user?.isAnonymous == false) "Your account" else "Browsing as a guest")
+                    IconButton(onClick = { showDialog = false }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = NegoTextSecondary)
+                    }
+                }
+            },
             text = {
                 Column {
                     Text(
@@ -149,7 +168,7 @@ fun BuyerAvatar(modifier: Modifier = Modifier, initials: String = "B") {
                             refreshKey++
                         }
                     }) { Text("Save") }
-                    user?.isAnonymous == false -> TextButton(onClick = { showDialog = false }) { Text("Done") }
+                    user?.isAnonymous == false -> {}
                     else -> Button(
                         enabled = !signingIn,
                         onClick = {
@@ -175,8 +194,6 @@ fun BuyerAvatar(modifier: Modifier = Modifier, initials: String = "B") {
                                 refreshKey++
                             }
                         }) { Text("Sign out", color = NegoRose) }
-                    } else if (!editingName) {
-                        TextButton(onClick = { showDialog = false }) { Text("Close", color = NegoRose) }
                     }
                 }
             },
