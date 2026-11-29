@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import java.util.concurrent.TimeUnit
 
 /**
  * Minimal in-memory CookieJar, keyed by host — enough for a single backend
@@ -51,9 +52,15 @@ object BackendClient {
         // is silently dropped and every call after room creation (checkout,
         // payment create/capture) looks like an auth failure that has
         // nothing to do with auth.
+        // OkHttp's 10s default read timeout isn't enough for this backend's
+        // occasional Cloud Run cold starts — seen timing out room creation
+        // at exactly 10.1s against the real deployed service.
         val client = OkHttpClient.Builder()
             .cookieJar(InMemoryCookieJar())
             .addInterceptor(logging)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
             .build()
 
         Retrofit.Builder()

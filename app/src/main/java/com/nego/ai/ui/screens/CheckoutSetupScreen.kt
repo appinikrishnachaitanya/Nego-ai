@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nego.ai.ui.theme.NegoMint
 import com.nego.ai.ui.theme.NegoRose
+import com.nego.ai.ui.theme.NegoTextPrimary
 import com.nego.ai.ui.theme.NegoTextSecondary
 
 /**
@@ -46,7 +47,7 @@ fun CheckoutSetupScreen(
     var productGoal by remember { mutableStateOf("Standing Desk + Chair Bundle") }
     var offerId by remember { mutableStateOf("") }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Checkout setup", color = Color.White) }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Checkout setup", color = NegoTextPrimary) }) }) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -94,7 +95,7 @@ fun CheckoutSetupScreen(
 
                 is RoomCreationState.Created -> {
                     Text("✓ Room created — you're the payer for it", color = NegoMint)
-                    Text("Room ID: ${s.roomId}", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                    Text("Room ID: ${s.roomId}", color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "Invite code: ${s.invite}",
                         color = NegoTextSecondary,

@@ -23,6 +23,7 @@ import com.nego.ai.ai.OnDeviceReadiness
 import com.nego.ai.ui.screens.OnDeviceViewModel
 import com.nego.ai.ui.theme.NegoMint
 import com.nego.ai.ui.theme.NegoSurface
+import com.nego.ai.ui.theme.NegoTextPrimary
 import com.nego.ai.ui.theme.NegoTextSecondary
 import com.nego.ai.ui.theme.NegoViolet
 
@@ -42,7 +43,7 @@ fun OnDeviceCard(viewModel: OnDeviceViewModel = viewModel()) {
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("On-device Gemini Nano", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text("On-device Gemini Nano", style = MaterialTheme.typography.titleLarge, color = NegoTextPrimary)
 
             when (val s = state) {
                 is OnDeviceReadiness.State.Unknown -> Text("Checking…", color = NegoTextSecondary)

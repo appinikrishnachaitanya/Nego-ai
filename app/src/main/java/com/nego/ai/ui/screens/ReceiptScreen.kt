@@ -25,8 +25,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.nego.ai.ai.Lane
 import com.nego.ai.ai.NegoAgents
+import com.nego.ai.data.OrderHistory
 import com.nego.ai.ui.components.AgentLaneBadge
 import com.nego.ai.ui.theme.NegoGold
+import com.nego.ai.ui.theme.NegoTextPrimary
 import com.nego.ai.ui.theme.NegoTextSecondary
 
 @Composable
@@ -44,9 +46,10 @@ fun ReceiptScreen(
             celebration = it.text
             lane = it.lane
         }
+        runCatching { OrderHistory.recordOrder(productName, paymentId, captureId, savedCents) }
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Receipt", color = Color.White) }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Receipt", color = NegoTextPrimary) }) }) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -61,7 +64,7 @@ fun ReceiptScreen(
                 Row { CircularProgressIndicator(); }
             } else {
                 lane?.let { AgentLaneBadge(it) }
-                Text(text, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(text, color = NegoTextPrimary, style = MaterialTheme.typography.titleMedium)
             }
         }
     }

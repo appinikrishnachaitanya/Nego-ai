@@ -35,11 +35,19 @@ class CheckoutViewModel : ViewModel() {
             try {
                 val checkout = BackendClient.api.startCheckout(roomId, offerId)
                 val created = BackendClient.api.createPayment(roomId, checkout.id)
+                // ShopSide's `payment()` doesn't return `approve_url` yet (the TODO in
+                // Models.kt) — rather than change that repo, build it client-side from
+                // the PayPal order id: `checkoutnow?token=<order_id>` is PayPal's own,
+                // documented Sandbox approval-redirect URL, not a guess. Prefer the
+                // backend's own value the moment it starts sending one.
                 val approveUrl = created.approveUrl
+                    ?: created.providerOrderId?.let { orderId ->
+                        "https://www.sandbox.paypal.com/checkoutnow?token=$orderId"
+                    }
                 if (approveUrl == null) {
                     _stage.update {
                         CheckoutStage.Failed(
-                            "Backend did not return approve_url yet — see the TODO in Models.kt.",
+                            "No PayPal order id returned — can't build an approval URL.",
                         )
                     }
                 } else {

@@ -8,9 +8,11 @@ import com.nego.ai.ai.BuyerDecision
 import com.nego.ai.ai.BuyerDecisionKind
 import com.nego.ai.ai.NegoAgents
 import com.nego.ai.ai.SellerCounter
+import com.nego.ai.data.ConnectivityStatus
 import com.nego.ai.data.NegoAuth
 import com.nego.ai.data.NegotiationMemory
 import com.nego.ai.data.NegotiationRepository
+import com.nego.ai.data.SelectedProduct
 import com.nego.ai.trust.MandateAuthority
 import com.nego.ai.trust.PaymentMandate
 import com.nego.ai.trust.SignedMandate
@@ -47,6 +49,8 @@ data class NegotiationUiState(
     val autopilotRunning: Boolean = false,
     val autopilotRounds: List<AutopilotRound> = emptyList(),
     val autopilotSummary: String? = null,
+
+    val online: Boolean = true,
 )
 
 /** One round of agent-vs-agent haggling, as shown in the Autopilot timeline. */
@@ -82,6 +86,31 @@ class NegotiationViewModel(application: Application) : AndroidViewModel(applicat
     init {
         viewModelScope.launch { runCatching { NegoAuth.ensureSignedIn() } }
         _state.update { it.copy(personalizationHint = NegotiationMemory.personalizationHint(getApplication())) }
+        viewModelScope.launch {
+            ConnectivityStatus.observe(getApplication()).collect { online ->
+                _state.update { it.copy(online = online) }
+            }
+        }
+
+        // Carries the real product the shopper picked on the Catalog screen
+        // into this negotiation, replacing the old hardcoded demo numbers.
+        // The seller's floor and the buyer's default ceiling are synthesized
+        // from the real list price in plain Kotlin (this demo has no real
+        // merchant floor data) — both stay editable before Autopilot runs.
+        val pickedName = SelectedProduct.name
+        val listPrice = SelectedProduct.listPriceCents
+        if (pickedName != null && listPrice != null) {
+            _state.update {
+                it.copy(
+                    productName = pickedName,
+                    demandSummary = pickedName,
+                    offerCents = listPrice,
+                    requestedPriceCents = (listPrice * 0.75).toInt(),
+                    floorPriceCents = (listPrice * 0.85).toInt(),
+                    buyerLimitCents = (listPrice * 0.95).toInt(),
+                )
+            }
+        }
     }
 
     fun setOffer(cents: Int) = _state.update { it.copy(offerCents = cents) }

@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.core.net.toUri
+import com.nego.ai.ui.theme.NegoTextPrimary
 import com.nego.ai.ui.theme.NegoTextSecondary
 
 /**
@@ -46,7 +47,7 @@ fun CheckoutScreen(
 
     LaunchedEffect(Unit) { viewModel.startCheckout(roomId, offerId) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Checkout", color = Color.White) }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Checkout", color = NegoTextPrimary) }) }) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
