@@ -50,6 +50,21 @@ data class PaymentActionResponse(
     @Json(name = "approve_url") val approveUrl: String? = null,
 )
 
+/**
+ * A real product from the already-deployed backend's catalog
+ * (`GET /api/catalog`) — verified live: id/name/price/currency/description/
+ * category are always present; everything else the backend returns is
+ * ignored here on purpose (Moshi skips unknown fields).
+ */
+data class CatalogProduct(
+    val id: String,
+    val name: String,
+    val price: Int,
+    val currency: String,
+    val description: String,
+    val category: String,
+)
+
 data class SellerOffer(
     val id: String,
     @Json(name = "price_cents") val priceCents: Int,

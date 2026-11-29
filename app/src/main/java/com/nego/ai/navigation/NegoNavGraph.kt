@@ -5,17 +5,22 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.nego.ai.data.SelectedProduct
+import com.nego.ai.ui.screens.CatalogScreen
 import com.nego.ai.ui.screens.CheckoutScreen
 import com.nego.ai.ui.screens.CheckoutSetupScreen
 import com.nego.ai.ui.screens.NegotiationScreen
+import com.nego.ai.ui.screens.OrdersScreen
 import com.nego.ai.ui.screens.ReceiptScreen
 import com.nego.ai.ui.screens.RoutingInspectorScreen
 import com.nego.ai.ui.screens.WelcomeScreen
 
 object Routes {
     const val WELCOME = "welcome"
+    const val CATALOG = "catalog"
     const val NEGOTIATION = "negotiation"
     const val ROUTING_INSPECTOR = "routing"
+    const val ORDERS = "orders"
     const val CHECKOUT_SETUP = "checkout_setup"
     const val CHECKOUT = "checkout"
     const val RECEIPT = "receipt"
@@ -27,7 +32,17 @@ private const val DEMO_PRODUCT = "Standing Desk + Chair Bundle"
 fun NegoNavGraph(navController: NavHostController = rememberNavController()) {
     NavHost(navController = navController, startDestination = Routes.WELCOME) {
         composable(Routes.WELCOME) {
-            WelcomeScreen(onContinue = { navController.navigate(Routes.NEGOTIATION) })
+            WelcomeScreen(onContinue = { navController.navigate(Routes.CATALOG) })
+        }
+        composable(Routes.CATALOG) {
+            CatalogScreen(
+                onProductChosen = { navController.navigate(Routes.NEGOTIATION) },
+                onOpenRoutingInspector = { navController.navigate(Routes.ROUTING_INSPECTOR) },
+                onOpenOrders = { navController.navigate(Routes.ORDERS) },
+            )
+        }
+        composable(Routes.ORDERS) {
+            OrdersScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.NEGOTIATION) {
             NegotiationScreen(
@@ -60,7 +75,7 @@ fun NegoNavGraph(navController: NavHostController = rememberNavController()) {
             val paymentId = backStackEntry.arguments?.getString("paymentId") ?: ""
             val captureId = backStackEntry.arguments?.getString("captureId")?.takeIf { it != "none" }
             ReceiptScreen(
-                productName = DEMO_PRODUCT,
+                productName = SelectedProduct.name ?: DEMO_PRODUCT,
                 paymentId = paymentId,
                 captureId = captureId,
                 savedCents = 4_000,

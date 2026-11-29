@@ -17,6 +17,19 @@ package com.nego.ai.ai
 
 enum class BuyerDecisionKind { ACCEPT, COUNTER, WALK_AWAY }
 
+data class PriceTagReading(
+    val priceCents: Int?,
+    val productName: String?,
+    val lane: Lane,
+)
+
+data class DiscoveryResult(
+    val matches: List<com.nego.ai.data.model.CatalogProduct>,
+    val summary: String,
+    val parseLane: Lane,
+    val summaryLane: Lane,
+)
+
 data class BuyerDecision(
     val kind: BuyerDecisionKind,
     val offerCents: Int,
@@ -92,7 +105,7 @@ object NegoAgents {
             kind = kind,
             offerCents = offerCents,
             explanation = result.getOrNull()?.text ?: fallbackExplanation(kind, productName),
-            lane = result.getOrNull()?.lane ?: Lane.ON_DEVICE,
+            lane = result.getOrNull()?.lane ?: Lane.UNAVAILABLE,
         )
     }
 
@@ -135,7 +148,7 @@ object NegoAgents {
             counterPriceCents = counterPriceCents,
             message = result.getOrNull()?.text
                 ?: "Here's what I can do: ${formatCents(counterPriceCents)}.",
-            lane = result.getOrNull()?.lane ?: Lane.ON_DEVICE,
+            lane = result.getOrNull()?.lane ?: Lane.UNAVAILABLE,
         )
     }
 
@@ -192,6 +205,133 @@ object NegoAgents {
             Write ONE celebratory sentence (max 18 words) for the receipt screen.
         """.trimIndent()
         return HybridAgent.run(agent = "Receipt Co-Pilot", task = "Celebrate completed purchase", prompt = prompt)
+    }
+
+    /**
+     * Product Discovery Agent: a genuine Thought -> Action -> Observation ->
+     * Answer loop, not a single prompt dressed up as one.
+     *
+     *   Thought:      one Gemini call turns the shopper's free-text request
+     *                 into a constrained, parseable filter line.
+     *   Action:       plain Kotlin applies that filter to the *local* catalog
+     *                 already on the phone — no AI involved in the filtering
+     *                 itself, same "let code decide, let AI narrate" rule
+     *                 [NegoAgents] uses everywhere else.
+     *   Observation:  the matched products, counted and named.
+     *   Answer:       a second Gemini call turns the observation into one
+     *                 sentence a shopper would actually want to read.
+     *
+     * Deliberately different from the negotiation agents: there is no
+     * secret anywhere in a product search, so the AI is trusted to reason
+     * over the request, not just narrate a decision Kotlin already made.
+     */
+    suspend fun discoverProducts(
+        query: String,
+        catalog: List<com.nego.ai.data.model.CatalogProduct>,
+    ): DiscoveryResult {
+        val thoughtPrompt = """
+            A shopper typed this request: "$query"
+            Extract a search filter from it and respond on ONE line, EXACTLY in this format,
+            with no other text:
+            MAX_PRICE=<a number in dollars, or NONE>; CATEGORY=<a single word, or NONE>; KEYWORDS=<up to 3 comma-separated words, or NONE>
+        """.trimIndent()
+        val thought = HybridAgent.run(
+            agent = "Product Discovery Agent",
+            task = "Thought: parse shopper request into a filter",
+            prompt = thoughtPrompt,
+        )
+        val filterLine = thought.getOrNull()?.text.orEmpty()
+        val maxPriceCents = Regex("MAX_PRICE=\\s*\\$?([0-9]+(?:\\.[0-9]+)?)").find(filterLine)
+            ?.groupValues?.get(1)?.toDoubleOrNull()?.let { (it * 100).toInt() }
+        val category = Regex("CATEGORY=\\s*([A-Za-z]+)").find(filterLine)?.groupValues?.get(1)?.lowercase()
+        val keywords = Regex("KEYWORDS=\\s*([^;]+)").find(filterLine)?.groupValues?.get(1)
+            ?.split(",")?.map { it.trim().lowercase() }?.filter { it.isNotBlank() && it != "none" }
+            .orEmpty()
+
+        // Action: plain Kotlin filtering over the local catalog — the "tool call".
+        val matches = catalog.filter { product ->
+            (maxPriceCents == null || product.price <= maxPriceCents) &&
+                (category == null || product.category.lowercase().contains(category)) &&
+                (keywords.isEmpty() || keywords.any { kw ->
+                    product.name.lowercase().contains(kw) || product.description.lowercase().contains(kw)
+                })
+        }.take(10)
+
+        // Answer: narrate the observation, never invent products not in the list.
+        val observation = if (matches.isEmpty()) {
+            "No catalog items matched."
+        } else {
+            matches.joinToString("; ") { "${it.name} at ${formatCents(it.price)}" }
+        }
+        val answerPrompt = """
+            A shopper asked: "$query"
+            The catalog search found: $observation
+            In ONE short, warm sentence, tell the shopper what was found (or that nothing matched).
+            Do not invent any product not listed above.
+        """.trimIndent()
+        val answer = HybridAgent.run(
+            agent = "Product Discovery Agent",
+            task = "Answer: summarize search results",
+            prompt = answerPrompt,
+        )
+
+        return DiscoveryResult(
+            matches = matches,
+            summary = answer.getOrNull()?.text
+                ?: if (matches.isEmpty()) "Nothing matched that search." else "Found ${matches.size} matching item(s).",
+            parseLane = thought.getOrNull()?.lane ?: Lane.UNAVAILABLE,
+            summaryLane = answer.getOrNull()?.lane ?: Lane.UNAVAILABLE,
+        )
+    }
+
+    /**
+     * Product Comparison Agent: compares only catalog attributes already on
+     * the phone (name, price, category, description) — no secrets involved,
+     * so this is a case where letting the AI reason freely is safe.
+     */
+    suspend fun compareProducts(products: List<com.nego.ai.data.model.CatalogProduct>): Result<AgentOutcome> {
+        val listing = products.joinToString("\n") { "- ${it.name}: ${formatCents(it.price)}, ${it.category}. ${it.description}" }
+        val prompt = """
+            Compare these products for a shopper deciding between them:
+            $listing
+            In 2-3 short sentences, say which stands out and why, using only the facts given.
+            Do not invent features, reviews, or prices not listed above.
+        """.trimIndent()
+        return HybridAgent.run(agent = "Comparison Agent", task = "Compare ${products.size} products", prompt = prompt)
+    }
+
+    /**
+     * Reads a physical price tag from a photo — the feature that lets Nego
+     * negotiate on something no catalog ever listed. Gemini's multimodal
+     * path handles the image directly; when Nano serves it, the photo never
+     * leaves the phone at all, which a cloud-only "agentic shopping" product
+     * structurally cannot offer at a flea market or informal market stall
+     * with no signal.
+     */
+    suspend fun readPriceTag(image: android.graphics.Bitmap): PriceTagReading {
+        val prompt = """
+            This is a photo of a price tag, sticker, or shelf label in a store.
+            Read the price and, if visible, a short product name.
+            Respond on ONE line, EXACTLY in this format, with no other text:
+            PRICE=<a number in dollars, or NONE>; NAME=<a short name, or UNKNOWN>
+        """.trimIndent()
+        val result = HybridAgent.runWithImage(
+            agent = "Price Tag Scanner",
+            task = "Read a physical price tag from a photo",
+            image = image,
+            prompt = prompt,
+        )
+        val line = result.getOrNull()?.text.orEmpty()
+        val priceCents = Regex("PRICE=\\s*\\$?([0-9]+(?:\\.[0-9]+)?)").find(line)
+            ?.groupValues?.get(1)?.toDoubleOrNull()?.let { (it * 100).toInt() }
+        val name = Regex("NAME=\\s*([^;]+)").find(line)?.groupValues?.get(1)?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
+
+        return PriceTagReading(
+            priceCents = priceCents,
+            productName = name,
+            lane = result.getOrNull()?.lane ?: Lane.UNAVAILABLE,
+        )
     }
 
     private fun fallbackExplanation(kind: BuyerDecisionKind, productName: String) = when (kind) {

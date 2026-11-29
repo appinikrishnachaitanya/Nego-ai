@@ -2,15 +2,15 @@ package com.nego.ai.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val NegoDarkScheme = darkColorScheme(
+private val NegoLightScheme = lightColorScheme(
     primary = NegoViolet,
-    onPrimary = Color(0xFF1A1033),
+    onPrimary = Color.White,
     secondary = NegoGold,
-    onSecondary = Color(0xFF241A05),
+    onSecondary = Color.White,
     background = NegoInk,
     onBackground = NegoTextPrimary,
     surface = NegoSurface,
@@ -22,8 +22,10 @@ private val NegoDarkScheme = darkColorScheme(
 )
 
 /**
- * Nego is a dark-first, premium "personal agent" app — the theme intentionally
- * ignores system light mode: every demo and screenshot should look the same.
+ * Nego is a light-first, premium consumer shopping app — the theme
+ * intentionally ignores system dark mode: every demo and screenshot should
+ * look the same, and a light background reads as "shopping app" rather than
+ * "developer tool" to the people actually using it.
  */
 @Composable
 fun NegoTheme(
@@ -31,7 +33,7 @@ fun NegoTheme(
     content: @Composable () -> Unit,
 ) {
     MaterialTheme(
-        colorScheme = NegoDarkScheme,
+        colorScheme = NegoLightScheme,
         typography = NegoTypography,
         content = content,
     )

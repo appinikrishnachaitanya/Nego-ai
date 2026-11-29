@@ -19,6 +19,7 @@ import com.nego.ai.ui.theme.NegoAzure
 import com.nego.ai.ui.theme.NegoAzureDim
 import com.nego.ai.ui.theme.NegoMint
 import com.nego.ai.ui.theme.NegoMintDim
+import com.nego.ai.ui.theme.NegoRose
 
 /**
  * The single most important visual in the demo: proof, not a claim, of
@@ -31,6 +32,7 @@ fun AgentLaneBadge(lane: Lane, modifier: Modifier = Modifier) {
         val (bg, fg, label, icon) = when (current) {
             Lane.ON_DEVICE -> Quad(NegoMintDim, NegoMint, "ON-DEVICE", "⚡")
             Lane.CLOUD -> Quad(NegoAzureDim, NegoAzure, "CLOUD", "☁")
+            Lane.UNAVAILABLE -> Quad(NegoRose.copy(alpha = 0.18f), NegoRose, "UNAVAILABLE", "⚠")
         }
         Row(
             modifier = Modifier

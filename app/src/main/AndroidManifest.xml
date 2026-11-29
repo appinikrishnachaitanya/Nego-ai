@@ -7,6 +7,15 @@
          recognition happens on-device where the OS supports it, and the number
          is parsed in Kotlin — never sent to any model, on-device or cloud. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Scan a physical price tag: delegates to the device's own camera app via
+         ACTION_IMAGE_CAPTURE, so Nego never requests CAMERA permission itself. -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
 
     <application
         android:name=".NegoApplication"

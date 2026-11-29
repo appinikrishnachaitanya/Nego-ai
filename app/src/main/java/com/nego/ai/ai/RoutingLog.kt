@@ -5,8 +5,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import java.util.UUID
 
-/** Where a single Firebase AI Logic call actually ran, read back from the SDK — never guessed. */
-enum class Lane { ON_DEVICE, CLOUD }
+/**
+ * Where a single Firebase AI Logic call actually ran, read back from the SDK
+ * — never guessed. [UNAVAILABLE] means the call itself failed (e.g. no
+ * network, App Check rejected, both lanes unreachable) and the text shown
+ * is a local fallback string, never an AI response — the Routing Inspector
+ * must show this honestly rather than mislabel it as a successful lane.
+ */
+enum class Lane { ON_DEVICE, CLOUD, UNAVAILABLE }
 
 /**
  * One entry in the Routing Inspector: a judge-facing, truthful record of every

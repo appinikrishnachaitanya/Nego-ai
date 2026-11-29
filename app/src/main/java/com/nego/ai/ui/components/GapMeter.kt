@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.nego.ai.ui.theme.NegoBorder
 import com.nego.ai.ui.theme.NegoGold
 import com.nego.ai.ui.theme.NegoTextMuted
 import com.nego.ai.ui.theme.NegoViolet
@@ -62,7 +63,7 @@ fun NegotiationGapMeter(buyerOfferCents: Int, sellerCounterCents: Int?, modifier
             Canvas(modifier = Modifier.fillMaxWidth().height(28.dp)) {
                 val trackY = size.height / 2
                 drawLine(
-                    color = Color(0xFF2A2A3A),
+                    color = NegoBorder,
                     start = Offset(0f, trackY),
                     end = Offset(size.width, trackY),
                     strokeWidth = 4f,

@@ -4,7 +4,9 @@ package com.nego.ai.ui.screens
 
 import androidx.compose.material3.ExperimentalMaterial3Api
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,6 +35,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -44,6 +50,7 @@ import com.nego.ai.ui.theme.NegoMint
 import com.nego.ai.ui.theme.NegoRose
 import com.nego.ai.ui.theme.NegoSurface
 import com.nego.ai.ui.theme.NegoTextMuted
+import com.nego.ai.ui.theme.NegoTextPrimary
 import com.nego.ai.ui.theme.NegoTextSecondary
 import com.nego.ai.ui.theme.NegoViolet
 
@@ -62,15 +69,17 @@ fun NegotiationScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val routingCount by RoutingLog.entries.collectAsState()
+    var showSellerSide by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Negotiation", color = Color.White) },
+                title = { Text("Negotiation", color = NegoTextPrimary) },
                 actions = {
                     TextButton(onClick = onOpenRoutingInspector) {
                         Text("Routing (${routingCount.size})", color = NegoViolet)
                     }
+                    com.nego.ai.ui.components.BuyerAvatar()
                 },
             )
         },
@@ -83,6 +92,14 @@ fun NegotiationScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            com.nego.ai.ui.components.OfflineBanner(online = state.online)
+
+            Text(
+                state.productName,
+                color = NegoTextPrimary,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+
             com.nego.ai.ui.components.OnDeviceCard()
 
             com.nego.ai.ui.components.NegotiationGapMeter(
@@ -111,17 +128,35 @@ fun NegotiationScreen(
                 onRun = viewModel::runBuyerAgent,
             )
 
-            SellerAgentCard(
-                requestedCents = state.requestedPriceCents,
-                floorCents = state.floorPriceCents,
-                busy = state.sellerBusy,
-                counterCents = state.sellerCounter?.counterPriceCents,
-                message = state.sellerCounter?.message,
-                lane = state.sellerCounter?.lane,
-                onRequestedChange = viewModel::setRequestedPrice,
-                onFloorChange = viewModel::setFloorPrice,
-                onRun = viewModel::runSellerAgent,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Text(
+                    "On a real deal, the seller's agent runs on their own phone — this is simulated here so you can see both sides.",
+                    color = NegoTextMuted,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                TextButton(onClick = { showSellerSide = !showSellerSide }) {
+                    Text(if (showSellerSide) "Hide seller" else "View seller side", color = NegoViolet)
+                }
+            }
+
+            if (showSellerSide) {
+                SellerAgentCard(
+                    requestedCents = state.requestedPriceCents,
+                    floorCents = state.floorPriceCents,
+                    busy = state.sellerBusy,
+                    counterCents = state.sellerCounter?.counterPriceCents,
+                    message = state.sellerCounter?.message,
+                    lane = state.sellerCounter?.lane,
+                    onRequestedChange = viewModel::setRequestedPrice,
+                    onFloorChange = viewModel::setFloorPrice,
+                    onRun = viewModel::runSellerAgent,
+                )
+            }
 
             if (state.mediatorBusy || state.mediatorOutcome != null) {
                 MediatorCard(busy = state.mediatorBusy, outcome = state.mediatorOutcome)
@@ -159,7 +194,7 @@ private fun BuyerAgentCard(
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Buyer Agent", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text("Buyer Agent", style = MaterialTheme.typography.titleLarge, color = NegoTextPrimary)
             Text(
                 "Your walk-away limit never leaves this phone.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -175,12 +210,23 @@ private fun BuyerAgentCard(
 
             MoneyField("Incoming offer", offerCents, onOfferChange)
             PrivateMoneyField("Your limit", limitCents, onLimitChange, allowVoice = true)
-            Text(
-                "🎙 Say it instead of typing it — speech recognition runs on-device where " +
-                    "supported, and the number never touches an AI prompt either way.",
-                style = MaterialTheme.typography.labelMedium,
-                color = NegoTextMuted,
-            )
+            Row(
+                modifier = Modifier.background(NegoMint.copy(alpha = 0.08f), RoundedCornerShape(14.dp)).padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier.size(26.dp).background(NegoMint.copy(alpha = 0.18f), androidx.compose.foundation.shape.CircleShape),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Lock, contentDescription = null, tint = NegoMint, modifier = Modifier.height(13.dp))
+                }
+                Text(
+                    "Say it instead of typing it — speech recognition runs on-device where " +
+                        "supported, and the number never touches an AI prompt either way.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = NegoMint,
+                )
+            }
 
             Button(onClick = onRun, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                 if (busy) CircularProgressIndicator(modifier = Modifier.height(18.dp), color = Color.White)
@@ -211,7 +257,7 @@ private fun SellerAgentCard(
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Seller Agent", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text("Seller Agent", style = MaterialTheme.typography.titleLarge, color = NegoTextPrimary)
             Text(
                 "Your floor price never leaves this phone.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -236,7 +282,7 @@ private fun SellerAgentCard(
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
-                Text(message, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                Text(message, color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -283,7 +329,7 @@ private fun AutopilotCard(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         "Round ${r.round}: bid ${formatCents(r.buyerBidCents)} → counter ${formatCents(r.sellerCounterCents)}",
-                        color = Color.White,
+                        color = NegoTextPrimary,
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -318,7 +364,7 @@ private fun MandateCard(signed: com.nego.ai.trust.SignedMandate, verified: Boole
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Icon(Icons.Filled.Lock, contentDescription = null, tint = NegoMint, modifier = Modifier.height(18.dp))
-                Text("Signed Payment Mandate", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Text("Signed Payment Mandate", style = MaterialTheme.typography.titleLarge, color = NegoTextPrimary)
             }
             Text(
                 "Device-signed cap of ${formatCents(signed.mandate.maxAmountCents)} — inspired by the " +
@@ -348,7 +394,7 @@ private fun MediatorCard(busy: Boolean, outcome: com.nego.ai.ai.AgentOutcome?) {
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Mediator Agent", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text("Mediator Agent", style = MaterialTheme.typography.titleLarge, color = NegoTextPrimary)
             Text(
                 "A third, independent agent — reasons only over the other two agents' public outputs.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -360,7 +406,7 @@ private fun MediatorCard(busy: Boolean, outcome: com.nego.ai.ai.AgentOutcome?) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AgentLaneBadge(outcome.lane)
                 }
-                Text(outcome.text, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                Text(outcome.text, color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -378,7 +424,7 @@ private fun DecisionResult(kind: BuyerDecisionKind, explanation: String, lane: c
         AgentLaneBadge(lane)
         Text(label, color = color, style = MaterialTheme.typography.titleMedium)
     }
-    Text(explanation, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+    Text(explanation, color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable
