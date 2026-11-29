@@ -50,6 +50,19 @@ object NegoAgents {
             else -> BuyerDecisionKind.WALK_AWAY
         }
 
+        return narrateBuyer(kind, offerCents, productName, personalizationHint)
+    }
+
+    /**
+     * Narration only: [kind] was already decided by plain Kotlin (either in
+     * [buyerAgentDecide] or the Autopilot loop). The model never chooses it.
+     */
+    suspend fun narrateBuyer(
+        kind: BuyerDecisionKind,
+        offerCents: Int,
+        productName: String,
+        personalizationHint: String? = null,
+    ): BuyerDecision {
         val verb = when (kind) {
             BuyerDecisionKind.ACCEPT -> "accept"
             BuyerDecisionKind.COUNTER -> "counter, asking for a little more"
@@ -58,8 +71,7 @@ object NegoAgents {
 
         // personalizationHint is a human-written sentence derived from this device's
         // own negotiation history (see NegotiationMemory) — never the limit itself,
-        // never a raw number from past sessions. It's what makes repeated use of
-        // Nego feel like *your* agent rather than a generic one.
+        // never a raw number from past sessions.
         val personalizationLine = personalizationHint?.let { "\nFor context on this buyer's style: $it" }.orEmpty()
 
         val prompt = """
@@ -85,18 +97,25 @@ object NegoAgents {
     }
 
     /**
-     * Seller Agent: computes a counter price purely from [floorPriceCents] in
-     * Kotlin — the floor never leaves this function. The AI only drafts the
-     * message around the counter price itself, which is intentionally public
-     * (it's the offer being made).
+     * Seller Agent: concedes halfway from its current asking price toward the
+     * shopper's bid, never below [floorPriceCents] — computed in Kotlin, so
+     * the floor never leaves this function. Conceding from the ask (rather
+     * than snapping to the floor) matters: a counter that always equals the
+     * floor would leak the secret through behavior even if it never entered
+     * a prompt. The AI only drafts the message around the counter price,
+     * which is intentionally public (it's the offer being made).
      */
     suspend fun sellerAgentCounter(
         demandSummary: String,
         requestedPriceCents: Int,
+        currentAskCents: Int,
         floorPriceCents: Int,
     ): SellerCounter {
-        val midpoint = (requestedPriceCents + floorPriceCents) / 2
-        val counterPriceCents = maxOf(midpoint, floorPriceCents)
+        val counterPriceCents = if (requestedPriceCents >= currentAskCents) {
+            currentAskCents
+        } else {
+            maxOf((requestedPriceCents + currentAskCents) / 2, floorPriceCents)
+        }
 
         val prompt = """
             You are a merchant's negotiation assistant. A shopper wants: $demandSummary.

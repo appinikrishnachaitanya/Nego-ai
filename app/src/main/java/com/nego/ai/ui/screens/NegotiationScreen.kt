@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,12 +79,21 @@ fun NegotiationScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             com.nego.ai.ui.components.NegotiationGapMeter(
                 buyerOfferCents = state.offerCents,
                 sellerCounterCents = state.sellerCounter?.counterPriceCents,
+            )
+
+            AutopilotCard(
+                running = state.autopilotRunning,
+                openMandate = state.openMandate,
+                rounds = state.autopilotRounds,
+                summary = state.autopilotSummary,
+                onRun = viewModel::runAutopilot,
             )
 
             BuyerAgentCard(
@@ -225,6 +235,73 @@ private fun SellerAgentCard(
                     )
                 }
                 Text(message, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutopilotCard(
+    running: Boolean,
+    openMandate: com.nego.ai.trust.SignedMandate?,
+    rounds: List<AutopilotRound>,
+    summary: String?,
+    onRun: () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = com.nego.ai.ui.theme.NegoSurfaceRaised),
+        shape = RoundedCornerShape(24.dp),
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Autopilot", style = MaterialTheme.typography.headlineMedium, color = NegoViolet)
+            Text(
+                "Sign your ceiling once. Your agent haggles round by round on its own — " +
+                    "and can never settle above what this phone signed.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NegoTextSecondary,
+            )
+            Button(onClick = onRun, enabled = !running, modifier = Modifier.fillMaxWidth()) {
+                if (running) {
+                    CircularProgressIndicator(modifier = Modifier.height(18.dp), color = Color.White)
+                } else {
+                    Text(if (rounds.isEmpty()) "Sign ceiling & start Autopilot" else "Run Autopilot again")
+                }
+            }
+
+            if (openMandate != null) {
+                Text(
+                    "🔏 Open mandate signed on-device · ceiling stays on this phone · " +
+                        "sig ${openMandate.signatureBase64.take(12)}…",
+                    color = NegoMint,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+
+            rounds.forEach { r ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "Round ${r.round}: bid ${formatCents(r.buyerBidCents)} → counter ${formatCents(r.sellerCounterCents)}",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AgentLaneBadge(r.sellerLane)
+                        Text("Seller: ${r.sellerMessage}", color = NegoGold, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AgentLaneBadge(r.buyerLane)
+                        val color = when (r.buyerKind) {
+                            BuyerDecisionKind.ACCEPT -> NegoMint
+                            BuyerDecisionKind.COUNTER -> NegoViolet
+                            BuyerDecisionKind.WALK_AWAY -> NegoRose
+                        }
+                        Text("Buyer (${r.buyerKind}): ${r.buyerLine}", color = color, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+
+            summary?.let {
+                Text(it, color = NegoGold, style = MaterialTheme.typography.titleMedium)
             }
         }
     }

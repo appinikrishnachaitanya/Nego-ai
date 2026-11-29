@@ -14,6 +14,7 @@ import com.nego.ai.data.NegotiationRepository
 import com.nego.ai.trust.MandateAuthority
 import com.nego.ai.trust.PaymentMandate
 import com.nego.ai.trust.SignedMandate
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -31,7 +32,7 @@ data class NegotiationUiState(
     val personalizationHint: String? = null,
 
     val demandSummary: String = "a standing desk and ergonomic chair bundle",
-    val requestedPriceCents: Int = 25_000,
+    val requestedPriceCents: Int = 20_000, // the shopper's opening bid
     val floorPriceCents: Int = 23_000, // never leaves this screen's state — never read by HybridAgent
     val sellerCounter: SellerCounter? = null,
     val sellerBusy: Boolean = false,
@@ -41,7 +42,27 @@ data class NegotiationUiState(
 
     val signedMandate: SignedMandate? = null,
     val mandateVerified: Boolean = false,
+
+    val openMandate: SignedMandate? = null,
+    val autopilotRunning: Boolean = false,
+    val autopilotRounds: List<AutopilotRound> = emptyList(),
+    val autopilotSummary: String? = null,
 )
+
+/** One round of agent-vs-agent haggling, as shown in the Autopilot timeline. */
+data class AutopilotRound(
+    val round: Int,
+    val buyerBidCents: Int,
+    val sellerCounterCents: Int,
+    val sellerMessage: String,
+    val sellerLane: com.nego.ai.ai.Lane,
+    val buyerKind: BuyerDecisionKind,
+    val buyerLine: String,
+    val buyerLane: com.nego.ai.ai.Lane,
+)
+
+private const val AUTOPILOT_MAX_ROUNDS = 5
+private const val AUTOPILOT_ROUND_DELAY_MS = 700L
 
 /**
  * Orchestrates three independent agents (see [NegoAgents]) and syncs their
@@ -123,6 +144,7 @@ class NegotiationViewModel(application: Application) : AndroidViewModel(applicat
             val counter = NegoAgents.sellerAgentCounter(
                 demandSummary = s.demandSummary,
                 requestedPriceCents = s.requestedPriceCents,
+                currentAskCents = s.offerCents,
                 floorPriceCents = s.floorPriceCents, // stays local — only used for the Kotlin max() inside this call
             )
             _state.update { it.copy(sellerCounter = counter, sellerBusy = false) }
@@ -133,6 +155,139 @@ class NegotiationViewModel(application: Application) : AndroidViewModel(applicat
             maybeRunMediator()
         }
     }
+
+    /**
+     * Autopilot: the human signs ONE open mandate (ceiling = their limit,
+     * signed by this device's Keystore key, never synced anywhere), then the
+     * Buyer and Seller Agents haggle round by round on their own.
+     *
+     * Every move is plain Kotlin: the seller concedes halfway from its ask
+     * toward the bid (never below its floor); the buyer accepts only once the
+     * counter is within 3% of its own bid — so it actively pushes the price
+     * down instead of grabbing the first thing under the limit — and
+     * otherwise raises halfway toward the counter, never above the limit.
+     * The agents only narrate each move. A deal only counts if its CLOSED
+     * mandate verifies inside the OPEN one — AP2's human-not-present split.
+     */
+    fun runAutopilot() {
+        val s = _state.value
+        if (s.autopilotRunning) return
+
+        val open = MandateAuthority.sign(
+            PaymentMandate(
+                offerId = ROOM_ID,
+                productName = s.productName,
+                maxAmountCents = s.buyerLimitCents,
+                type = com.nego.ai.trust.MandateType.OPEN,
+            ),
+        )
+        _state.update {
+            it.copy(
+                openMandate = open,
+                autopilotRunning = true,
+                autopilotRounds = emptyList(),
+                autopilotSummary = null,
+                buyerDecision = null,
+                sellerCounter = null,
+                mediatorOutcome = null,
+                signedMandate = null,
+                mandateVerified = false,
+            )
+        }
+
+        viewModelScope.launch {
+            val listPrice = s.offerCents
+            var sellerAsk = listPrice
+            var buyerBid = s.requestedPriceCents
+            var finalDecision: BuyerDecision? = null
+
+            for (round in 1..AUTOPILOT_MAX_ROUNDS) {
+                val counter = NegoAgents.sellerAgentCounter(
+                    demandSummary = s.demandSummary,
+                    requestedPriceCents = buyerBid,
+                    currentAskCents = sellerAsk,
+                    floorPriceCents = s.floorPriceCents,
+                )
+                sellerAsk = counter.counterPriceCents
+
+                val isLastRound = round == AUTOPILOT_MAX_ROUNDS
+                val kind = when {
+                    counter.counterPriceCents <= buyerBid * 103 / 100 &&
+                        counter.counterPriceCents <= s.buyerLimitCents -> BuyerDecisionKind.ACCEPT
+                    isLastRound && counter.counterPriceCents <= s.buyerLimitCents -> BuyerDecisionKind.ACCEPT
+                    isLastRound -> BuyerDecisionKind.WALK_AWAY
+                    else -> BuyerDecisionKind.COUNTER
+                }
+                val narrated = NegoAgents.narrateBuyer(kind, counter.counterPriceCents, s.productName, s.personalizationHint)
+
+                _state.update {
+                    it.copy(
+                        offerCents = buyerBid,
+                        sellerCounter = counter,
+                        autopilotRounds = it.autopilotRounds + AutopilotRound(
+                            round = round,
+                            buyerBidCents = buyerBid,
+                            sellerCounterCents = counter.counterPriceCents,
+                            sellerMessage = counter.message,
+                            sellerLane = counter.lane,
+                            buyerKind = kind,
+                            buyerLine = narrated.explanation,
+                            buyerLane = narrated.lane,
+                        ),
+                    )
+                }
+
+                if (kind != BuyerDecisionKind.COUNTER) {
+                    finalDecision = narrated
+                    break
+                }
+                buyerBid = minOf(s.buyerLimitCents, (buyerBid + counter.counterPriceCents) / 2)
+                delay(AUTOPILOT_ROUND_DELAY_MS)
+            }
+
+            val decision = finalDecision
+            if (decision != null && decision.kind == BuyerDecisionKind.ACCEPT) {
+                val closed = MandateAuthority.sign(
+                    PaymentMandate(
+                        offerId = ROOM_ID,
+                        productName = s.productName,
+                        maxAmountCents = decision.offerCents,
+                        type = com.nego.ai.trust.MandateType.CLOSED,
+                    ),
+                )
+                val valid = MandateAuthority.closedWithinOpen(open, closed)
+                NegotiationMemory.recordOutcome(getApplication(), s.buyerLimitCents, decision.offerCents, decision.kind)
+                val savedVsList = listPrice - decision.offerCents
+                _state.update {
+                    it.copy(
+                        buyerDecision = decision,
+                        offerCents = decision.offerCents,
+                        signedMandate = closed,
+                        mandateVerified = valid,
+                        autopilotRunning = false,
+                        autopilotSummary = "Deal in ${it.autopilotRounds.size} rounds at " +
+                            "${formatCentsVm(decision.offerCents)} — ${formatCentsVm(savedVsList)} off list, " +
+                            "settled inside the ceiling you signed.",
+                    )
+                }
+                runCatching {
+                    NegotiationRepository.pushBuyerDecision(ROOM_ID, s.productName, decision.offerCents, decision.kind.name, decision.lane)
+                    NegotiationRepository.pushSellerCounter(ROOM_ID, sellerAsk, decision.lane)
+                }
+                maybeRunMediator()
+            } else {
+                _state.update {
+                    it.copy(
+                        buyerDecision = decision,
+                        autopilotRunning = false,
+                        autopilotSummary = "No deal — the seller wouldn't come inside your signed ceiling. Nothing was authorized.",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun formatCentsVm(cents: Int): String = "$${cents / 100}.${(cents % 100).toString().padStart(2, '0')}"
 
     /** The Mediator Agent only has something to say once both other agents have spoken. */
     private suspend fun maybeRunMediator() {

@@ -25,14 +25,23 @@ import java.security.spec.ECGenParameterSpec
  * (non-exportable — it never leaves secure hardware, let alone the device),
  * can do that.
  */
+/**
+ * OPEN: signed by the human up front — "my agent may settle this for at most X".
+ * CLOSED: signed once the agent actually lands a deal — must sit inside an OPEN cap.
+ * Mirrors AP2's human-not-present open/closed mandate split.
+ */
+enum class MandateType { OPEN, CLOSED }
+
 data class PaymentMandate(
     val offerId: String,
     val productName: String,
     val maxAmountCents: Int,
+    val type: MandateType = MandateType.CLOSED,
     val issuedAtMs: Long = System.currentTimeMillis(),
 ) {
     /** Canonical, order-stable string that is actually signed/verified. */
-    fun canonical(): String = "offer=$offerId;product=$productName;max=$maxAmountCents;issued=$issuedAtMs"
+    fun canonical(): String =
+        "type=$type;offer=$offerId;product=$productName;max=$maxAmountCents;issued=$issuedAtMs"
 }
 
 data class SignedMandate(
@@ -86,6 +95,18 @@ object MandateAuthority {
             publicKeyBase64 = Base64.encodeToString(publicKey.encoded, Base64.NO_WRAP),
         )
     }
+
+    /**
+     * The check that makes autopilot safe: a CLOSED mandate is only valid if
+     * both signatures verify and it settles inside the OPEN cap the human
+     * signed, for the same offer.
+     */
+    fun closedWithinOpen(open: SignedMandate, closed: SignedMandate): Boolean =
+        open.mandate.type == MandateType.OPEN &&
+            closed.mandate.type == MandateType.CLOSED &&
+            open.mandate.offerId == closed.mandate.offerId &&
+            closed.mandate.maxAmountCents <= open.mandate.maxAmountCents &&
+            verify(open) && verify(closed)
 
     /** Re-verifies a mandate's signature — what a backend would do once it accepts mandates over the wire. */
     fun verify(signed: SignedMandate): Boolean = runCatching {
