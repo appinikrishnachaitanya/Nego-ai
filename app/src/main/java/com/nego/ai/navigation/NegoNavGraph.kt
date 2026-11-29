@@ -6,6 +6,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.nego.ai.ui.screens.CheckoutScreen
+import com.nego.ai.ui.screens.CheckoutSetupScreen
 import com.nego.ai.ui.screens.NegotiationScreen
 import com.nego.ai.ui.screens.ReceiptScreen
 import com.nego.ai.ui.screens.RoutingInspectorScreen
@@ -15,15 +16,11 @@ object Routes {
     const val WELCOME = "welcome"
     const val NEGOTIATION = "negotiation"
     const val ROUTING_INSPECTOR = "routing"
+    const val CHECKOUT_SETUP = "checkout_setup"
     const val CHECKOUT = "checkout"
     const val RECEIPT = "receipt"
 }
 
-// Demo room/offer — wire these to the real room-creation flow once the
-// collaborative room screen is built; the negotiate -> pay -> receipt path
-// below is already real against the deployed backend.
-private const val DEMO_ROOM_ID = "demo-room"
-private const val DEMO_OFFER_ID = "demo-offer"
 private const val DEMO_PRODUCT = "Standing Desk + Chair Bundle"
 
 @Composable
@@ -35,16 +32,25 @@ fun NegoNavGraph(navController: NavHostController = rememberNavController()) {
         composable(Routes.NEGOTIATION) {
             NegotiationScreen(
                 onOpenRoutingInspector = { navController.navigate(Routes.ROUTING_INSPECTOR) },
-                onProceedToCheckout = { navController.navigate(Routes.CHECKOUT) },
+                onProceedToCheckout = { navController.navigate(Routes.CHECKOUT_SETUP) },
             )
         }
         composable(Routes.ROUTING_INSPECTOR) {
             RoutingInspectorScreen(onBack = { navController.popBackStack() })
         }
-        composable(Routes.CHECKOUT) {
+        composable(Routes.CHECKOUT_SETUP) {
+            CheckoutSetupScreen(
+                onContinue = { roomId, offerId ->
+                    navController.navigate("${Routes.CHECKOUT}/$roomId/$offerId")
+                },
+            )
+        }
+        composable("${Routes.CHECKOUT}/{roomId}/{offerId}") { backStackEntry ->
+            val roomId = backStackEntry.arguments?.getString("roomId") ?: ""
+            val offerId = backStackEntry.arguments?.getString("offerId") ?: ""
             CheckoutScreen(
-                roomId = DEMO_ROOM_ID,
-                offerId = DEMO_OFFER_ID,
+                roomId = roomId,
+                offerId = offerId,
                 onCaptured = { paymentId, captureId ->
                     navController.navigate("${Routes.RECEIPT}/$paymentId/${captureId ?: "none"}")
                 },

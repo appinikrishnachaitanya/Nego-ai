@@ -83,6 +83,8 @@ fun NegotiationScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            com.nego.ai.ui.components.OnDeviceCard()
+
             com.nego.ai.ui.components.NegotiationGapMeter(
                 buyerOfferCents = state.offerCents,
                 sellerCounterCents = state.sellerCounter?.counterPriceCents,
