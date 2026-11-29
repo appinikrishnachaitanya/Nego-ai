@@ -1,0 +1,77 @@
+package com.nego.ai.ui.screens
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nego.ai.data.BackendClient
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * Drives the real Sandbox checkout against the already-deployed backend:
+ * start checkout -> create PayPal order -> buyer approves in a Custom Tab ->
+ * capture -> verified receipt. See BackendApi for the exact endpoints reused
+ * from services/api, and Models.kt for the one small backend addition
+ * (`approve_url`) this flow currently depends on.
+ */
+sealed interface CheckoutStage {
+    data object Idle : CheckoutStage
+    data object StartingCheckout : CheckoutStage
+    data class AwaitingApproval(val paymentId: String, val approveUrl: String) : CheckoutStage
+    data object Capturing : CheckoutStage
+    data class Captured(val paymentId: String, val captureId: String?, val totalCents: Int) : CheckoutStage
+    data class Failed(val message: String) : CheckoutStage
+}
+
+class CheckoutViewModel : ViewModel() {
+
+    private val _stage = MutableStateFlow<CheckoutStage>(CheckoutStage.Idle)
+    val stage: StateFlow<CheckoutStage> = _stage
+
+    fun startCheckout(roomId: String, offerId: String) {
+        _stage.update { CheckoutStage.StartingCheckout }
+        viewModelScope.launch {
+            try {
+                val checkout = BackendClient.api.startCheckout(roomId, offerId)
+                val created = BackendClient.api.createPayment(roomId, checkout.id)
+                val approveUrl = created.approveUrl
+                if (approveUrl == null) {
+                    _stage.update {
+                        CheckoutStage.Failed(
+                            "Backend did not return approve_url yet — see the TODO in Models.kt.",
+                        )
+                    }
+                } else {
+                    _stage.update { CheckoutStage.AwaitingApproval(checkout.id, approveUrl) }
+                }
+            } catch (e: Exception) {
+                _stage.update { CheckoutStage.Failed(e.message ?: "Checkout failed") }
+            }
+        }
+    }
+
+    fun confirmCaptured(roomId: String) {
+        val current = _stage.value
+        if (current !is CheckoutStage.AwaitingApproval) return
+        _stage.update { CheckoutStage.Capturing }
+        viewModelScope.launch {
+            try {
+                val result = BackendClient.api.capturePayment(roomId, current.paymentId)
+                if (result.status == "paid") {
+                    _stage.update {
+                        CheckoutStage.Captured(
+                            paymentId = current.paymentId,
+                            captureId = result.captureId,
+                            totalCents = 0,
+                        )
+                    }
+                } else {
+                    _stage.update { CheckoutStage.Failed("Capture returned status=${result.status}") }
+                }
+            } catch (e: Exception) {
+                _stage.update { CheckoutStage.Failed(e.message ?: "Capture failed") }
+            }
+        }
+    }
+}

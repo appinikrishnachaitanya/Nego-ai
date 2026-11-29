@@ -1,0 +1,277 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.nego.ai.ui.screens
+
+import androidx.compose.material3.ExperimentalMaterial3Api
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nego.ai.ai.BuyerDecisionKind
+import com.nego.ai.ai.RoutingLog
+import com.nego.ai.ui.components.AgentLaneBadge
+import com.nego.ai.ui.theme.NegoGold
+import com.nego.ai.ui.theme.NegoMint
+import com.nego.ai.ui.theme.NegoRose
+import com.nego.ai.ui.theme.NegoSurface
+import com.nego.ai.ui.theme.NegoTextMuted
+import com.nego.ai.ui.theme.NegoTextSecondary
+import com.nego.ai.ui.theme.NegoViolet
+
+/**
+ * The centerpiece screen for the hackathon demo: a Buyer Agent and a Seller
+ * Agent, each reasoning with a private number that never leaves this device
+ * and never enters a prompt (see [com.nego.ai.ai.NegoAgents]), with every
+ * call routed through [com.nego.ai.ai.HybridAgent] and labelled by the real
+ * lane it ran on.
+ */
+@Composable
+fun NegotiationScreen(
+    onOpenRoutingInspector: () -> Unit,
+    onProceedToCheckout: () -> Unit,
+    viewModel: NegotiationViewModel = viewModel(),
+) {
+    val state by viewModel.state.collectAsState()
+    val routingCount by RoutingLog.entries.collectAsState()
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Negotiation", color = Color.White) },
+                actions = {
+                    TextButton(onClick = onOpenRoutingInspector) {
+                        Text("Routing (${routingCount.size})", color = NegoViolet)
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            BuyerAgentCard(
+                offerCents = state.offerCents,
+                limitCents = state.buyerLimitCents,
+                busy = state.buyerBusy,
+                decisionKind = state.buyerDecision?.kind,
+                explanation = state.buyerDecision?.explanation,
+                lane = state.buyerDecision?.lane,
+                onOfferChange = viewModel::setOffer,
+                onLimitChange = viewModel::setBuyerLimit,
+                onRun = viewModel::runBuyerAgent,
+            )
+
+            SellerAgentCard(
+                requestedCents = state.requestedPriceCents,
+                floorCents = state.floorPriceCents,
+                busy = state.sellerBusy,
+                counterCents = state.sellerCounter?.counterPriceCents,
+                message = state.sellerCounter?.message,
+                lane = state.sellerCounter?.lane,
+                onRequestedChange = viewModel::setRequestedPrice,
+                onFloorChange = viewModel::setFloorPrice,
+                onRun = viewModel::runSellerAgent,
+            )
+
+            if (state.mediatorBusy || state.mediatorOutcome != null) {
+                MediatorCard(busy = state.mediatorBusy, outcome = state.mediatorOutcome)
+            }
+
+            if (state.buyerDecision?.kind == BuyerDecisionKind.ACCEPT) {
+                Button(
+                    onClick = onProceedToCheckout,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Proceed to checkout →") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BuyerAgentCard(
+    offerCents: Int,
+    limitCents: Int,
+    busy: Boolean,
+    decisionKind: BuyerDecisionKind?,
+    explanation: String?,
+    lane: com.nego.ai.ai.Lane?,
+    onOfferChange: (Int) -> Unit,
+    onLimitChange: (Int) -> Unit,
+    onRun: () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = NegoSurface),
+        shape = RoundedCornerShape(20.dp),
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Buyer Agent", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text(
+                "Your walk-away limit never leaves this phone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NegoTextSecondary,
+            )
+
+            MoneyField("Incoming offer", offerCents, onOfferChange)
+            PrivateMoneyField("Your limit", limitCents, onLimitChange)
+
+            Button(onClick = onRun, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                if (busy) CircularProgressIndicator(modifier = Modifier.height(18.dp), color = Color.White)
+                else Text("Ask Buyer Agent")
+            }
+
+            if (decisionKind != null && explanation != null && lane != null) {
+                DecisionResult(kind = decisionKind, explanation = explanation, lane = lane)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SellerAgentCard(
+    requestedCents: Int,
+    floorCents: Int,
+    busy: Boolean,
+    counterCents: Int?,
+    message: String?,
+    lane: com.nego.ai.ai.Lane?,
+    onRequestedChange: (Int) -> Unit,
+    onFloorChange: (Int) -> Unit,
+    onRun: () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = NegoSurface),
+        shape = RoundedCornerShape(20.dp),
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Seller Agent", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text(
+                "Your floor price never leaves this phone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NegoTextSecondary,
+            )
+
+            MoneyField("Shopper's ask", requestedCents, onRequestedChange)
+            PrivateMoneyField("Your floor", floorCents, onFloorChange)
+
+            Button(onClick = onRun, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                if (busy) CircularProgressIndicator(modifier = Modifier.height(18.dp), color = Color.White)
+                else Text("Ask Seller Agent")
+            }
+
+            if (counterCents != null && message != null && lane != null) {
+                Spacer(Modifier.height(2.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AgentLaneBadge(lane)
+                    Text(
+                        "Counter: ${formatCents(counterCents)}",
+                        color = NegoGold,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                Text(message, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediatorCard(busy: Boolean, outcome: com.nego.ai.ai.AgentOutcome?) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = NegoSurface),
+        shape = RoundedCornerShape(20.dp),
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Mediator Agent", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text(
+                "A third, independent agent — reasons only over the other two agents' public outputs.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NegoTextSecondary,
+            )
+            if (busy) {
+                CircularProgressIndicator(modifier = Modifier.height(18.dp))
+            } else if (outcome != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AgentLaneBadge(outcome.lane)
+                }
+                Text(outcome.text, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DecisionResult(kind: BuyerDecisionKind, explanation: String, lane: com.nego.ai.ai.Lane) {
+    val (color, label) = when (kind) {
+        BuyerDecisionKind.ACCEPT -> NegoMint to "ACCEPT"
+        BuyerDecisionKind.COUNTER -> NegoGold to "COUNTER"
+        BuyerDecisionKind.WALK_AWAY -> NegoRose to "WALK AWAY"
+    }
+    Spacer(Modifier.height(2.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AgentLaneBadge(lane)
+        Text(label, color = color, style = MaterialTheme.typography.titleMedium)
+    }
+    Text(explanation, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun MoneyField(label: String, cents: Int, onChange: (Int) -> Unit) {
+    OutlinedTextField(
+        value = (cents / 100).toString(),
+        onValueChange = { raw -> raw.toIntOrNull()?.let { onChange(it * 100) } },
+        label = { Text(label, color = NegoTextMuted) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun PrivateMoneyField(label: String, cents: Int, onChange: (Int) -> Unit) {
+    OutlinedTextField(
+        value = (cents / 100).toString(),
+        onValueChange = { raw -> raw.toIntOrNull()?.let { onChange(it * 100) } },
+        label = {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.height(14.dp), tint = NegoTextMuted)
+                Spacer(Modifier.height(0.dp))
+                Text(" $label (private)", color = NegoTextMuted)
+            }
+        },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+private fun formatCents(cents: Int): String = "$${cents / 100}.${(cents % 100).toString().padStart(2, '0')}"

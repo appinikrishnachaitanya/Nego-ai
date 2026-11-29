@@ -1,1 +1,106 @@
-# Nego-ai
+# Nego
+
+**Nego negotiates. You decide.**
+
+A personal AI agent for #BuildHybridAI 2026 (Firebase's Firebase AI Logic
+hybrid-inference hackathon). Built on top of the deployed
+[ShopSide](https://github.com/appinikrishnachaitanya/ShopSide) backend —
+this repo is the new, Android-only, Kotlin client.
+
+## The idea
+
+Two people are negotiating a purchase. The buyer has a walk-away limit. The
+seller has a floor price. Neither number should ever leave either phone —
+but both people still want an AI agent working on their behalf.
+
+Nego gives each side a private agent that reasons about their own secret
+locally, in plain Kotlin, and only ever asks Firebase AI Logic to explain or
+draft text around a decision that has *already been made*. A third agent —
+the Mediator — reasons only over what the other two agents made public.
+
+This holds regardless of which lane a given AI call lands on. Every model
+in this app is created with `InferenceMode.PREFER_ON_DEVICE`: try Gemini
+Nano on this phone first, fall back to cloud Gemini automatically. Privacy
+comes from *what we put in the prompt*, not from which lane handles it.
+
+## The agents
+
+| Agent | Role | Ever sees a private number? |
+| --- | --- | --- |
+| **Buyer Agent** | Accept / counter / walk away — decided in Kotlin against the buyer's limit | No — only the public offer price |
+| **Seller Agent** | Computes a counter-price in Kotlin against the floor, drafts the message | No — only the counter price it's about to publish |
+| **Mediator Agent** | A third, independent voice — synthesizes the buyer's and seller's *public* positions only | No — never sees either secret |
+| **Negotiation Writer** | Drafts a persuasive deal-rescue ask to a merchant | No |
+| **Room Digest** | Summarizes shared chat/saved items for two people shopping together | No secrets involved either way |
+| **Receipt Co-Pilot** | A celebratory one-liner once a purchase is captured | No |
+
+Every call goes through one front door — `HybridAgent.run()` — so "all AI
+inference goes through Firebase AI Logic" is true by construction, and every
+call is logged to the **Routing Inspector** with the real lane it ran on
+(read from `GenerateContentResponse.inferenceSource`, not guessed) and which
+fields were withheld from its prompt.
+
+## Firebase, used properly (not just AI Logic)
+
+- **Firebase AI Logic** (`com.google.firebase:firebase-ai` +
+  `firebase-ai-ondevice`) — hybrid on-device/cloud inference for every agent
+  above. See `ai/HybridAgent.kt`, `ai/NegoAgents.kt`, `ai/OnDeviceReadiness.kt`.
+- **Firebase App Check** — required by the hackathon rules; debug provider
+  for judges, Play Integrity for release (`NegoApplication.kt`).
+- **Firebase Auth** (anonymous) — identity for Firestore security rules
+  without forcing a judge to create an account (`data/NegoAuth.kt`).
+- **Cloud Firestore** — the shared negotiation room at
+  `negotiations/{roomId}`. Two phones pointed at the same room see each
+  agent's *public* output sync live — this is the real multi-device story,
+  not just local state (`data/NegotiationRepository.kt`). Only public
+  fields are ever written here; the same rule that keeps secrets out of AI
+  prompts keeps them out of Firestore.
+- Existing deployed backend (FastAPI, `services/api` in the ShopSide repo)
+  is reused as-is for room creation, the merchant offer, and the real
+  PayPal Sandbox checkout/capture — see `data/BackendApi.kt`.
+
+## Verified against the real SDK, not guessed
+
+The exact Firebase AI Logic Android API (package names, `InferenceMode`,
+`OnDeviceConfig`, `GenerativeModel.onDeviceExtension`,
+`GenerateContentResponse.inferenceSource`, dependency versions) was pulled
+from Firebase's own Kotlin reference docs and confirmed by a real, green
+`./gradlew :app:assembleDebug` in this environment — not written from memory.
+One dependency pin exists *because* a build failure surfaced it: see the
+comment on the Kotlin plugin version in `build.gradle.kts`.
+
+## Setup
+
+1. Create a Firebase project (console.firebase.google.com) and add an
+   Android app with package name `com.nego.ai`.
+2. Download its `google-services.json` and place it at
+   `app/google-services.json` (copy the structure in
+   `app/google-services.json.example` if you want to see the shape first —
+   but use the real downloaded file, not a hand-edited copy).
+3. In the Firebase console: enable **Firestore** (test mode is fine for the
+   demo), enable **Anonymous** sign-in under Authentication, and register an
+   **App Check debug token** (the app logs it to Logcat on first run —
+   `DebugAppCheckProvider: Enter this debug secret...`).
+4. Point `BACKEND_URL` in `app/build.gradle.kts` at the deployed ShopSide
+   backend.
+5. One line still needed on that backend: `POST /payments/{id}/create`
+   should also return `approve_url` (the `rel: "approve"` link PayPal's own
+   order-creation response already contains) — see the comment in
+   `data/model/Models.kt`. Everything else about the payment flow is reused
+   as-is.
+6. `./gradlew assembleDebug`, or open in Android Studio and run on a real
+   device. On-device Gemini Nano requires a device with AICore (Pixel 9+,
+   Galaxy S25+, ...); everywhere else, every call still works — it just
+   always lands in the cloud lane, visibly, in the Routing Inspector.
+
+## What's demo-ready vs. scaffolded
+
+**Real and verified:** the whole `ai/` package, the Routing Inspector, the
+negotiation screen, Firestore sync, Auth, the Gradle build (confirmed green
+end-to-end in this environment).
+
+**Needs the real `google-services.json` + the one backend tweak above to go
+fully live:** the checkout → PayPal approval → capture → receipt path. The
+code is real against the existing backend's actual endpoints; it hasn't been
+exercised against a live Firebase project or live PayPal Sandbox order from
+this environment.
