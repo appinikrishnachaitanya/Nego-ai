@@ -41,4 +41,22 @@ object NegoAuth {
         val credential = GoogleAuthProvider.getCredential(idToken, null)
         return Firebase.auth.signInWithCredential(credential).await().user!!
     }
+
+    /** Editable display name — works for both guest and Google identities. */
+    suspend fun updateDisplayName(name: String) {
+        val user = Firebase.auth.currentUser ?: return
+        val request = com.google.firebase.auth.userProfileChangeRequest { displayName = name }
+        user.updateProfile(request).await()
+    }
+
+    /**
+     * Signs out of Firebase and the Google account picker, then immediately
+     * starts a fresh anonymous identity — the app always has *some* signed-in
+     * user, same as a logged-out e-commerce app still has a guest cart.
+     */
+    suspend fun signOut(context: Context) {
+        runCatching { googleSignInClient(context).signOut().await() }
+        Firebase.auth.signOut()
+        ensureSignedIn()
+    }
 }
