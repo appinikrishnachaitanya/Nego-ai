@@ -3,6 +3,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Say your limit out loud instead of typing it. With EXTRA_PREFER_OFFLINE,
+         recognition happens on-device where the OS supports it, and the number
+         is parsed in Kotlin — never sent to any model, on-device or cloud. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application
         android:name=".NegoApplication"

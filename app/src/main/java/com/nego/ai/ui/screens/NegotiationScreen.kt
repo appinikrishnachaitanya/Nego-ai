@@ -81,6 +81,11 @@ fun NegotiationScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            com.nego.ai.ui.components.NegotiationGapMeter(
+                buyerOfferCents = state.offerCents,
+                sellerCounterCents = state.sellerCounter?.counterPriceCents,
+            )
+
             BuyerAgentCard(
                 offerCents = state.offerCents,
                 limitCents = state.buyerLimitCents,
@@ -144,7 +149,13 @@ private fun BuyerAgentCard(
             )
 
             MoneyField("Incoming offer", offerCents, onOfferChange)
-            PrivateMoneyField("Your limit", limitCents, onLimitChange)
+            PrivateMoneyField("Your limit", limitCents, onLimitChange, allowVoice = true)
+            Text(
+                "🎙 Say it instead of typing it — speech recognition runs on-device where " +
+                    "supported, and the number never touches an AI prompt either way.",
+                style = MaterialTheme.typography.labelMedium,
+                color = NegoTextMuted,
+            )
 
             Button(onClick = onRun, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                 if (busy) CircularProgressIndicator(modifier = Modifier.height(18.dp), color = Color.White)
@@ -258,7 +269,7 @@ private fun MoneyField(label: String, cents: Int, onChange: (Int) -> Unit) {
 }
 
 @Composable
-private fun PrivateMoneyField(label: String, cents: Int, onChange: (Int) -> Unit) {
+private fun PrivateMoneyField(label: String, cents: Int, onChange: (Int) -> Unit, allowVoice: Boolean = false) {
     OutlinedTextField(
         value = (cents / 100).toString(),
         onValueChange = { raw -> raw.toIntOrNull()?.let { onChange(it * 100) } },
@@ -269,6 +280,9 @@ private fun PrivateMoneyField(label: String, cents: Int, onChange: (Int) -> Unit
                 Text(" $label (private)", color = NegoTextMuted)
             }
         },
+        trailingIcon = if (allowVoice) {
+            { com.nego.ai.ui.components.VoiceAmountButton(onAmountCents = onChange, tint = NegoTextMuted) }
+        } else null,
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
