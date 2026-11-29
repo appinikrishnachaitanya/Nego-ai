@@ -8,11 +8,23 @@ import com.squareup.moshi.Json
  * reads/writes are modeled — the backend returns much more per room.
  */
 
-data class CreateRoomRequest(val name: String, val intent: String? = null)
+/** Matches the backend's `Entry` Pydantic model exactly — verified against a live POST /api/rooms call. */
+data class CreateRoomRequest(
+    val name: String,
+    val title: String,
+    val mode: String = "general",
+    @Json(name = "initial_request") val initialRequest: String = "",
+)
 
-data class RoomSummary(
+data class RoomDetail(
     val id: String,
-    @Json(name = "invite_url") val inviteUrl: String? = null,
+    val payer: String,
+)
+
+/** POST /api/rooms returns {"room": {...}, "invite": "<bare code, not a URL>"}. */
+data class RoomEnvelope(
+    val room: RoomDetail,
+    val invite: String,
 )
 
 data class CheckoutResponse(

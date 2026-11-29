@@ -3,7 +3,7 @@ package com.nego.ai.data
 import com.nego.ai.data.model.CheckoutResponse
 import com.nego.ai.data.model.CreateRoomRequest
 import com.nego.ai.data.model.PaymentActionResponse
-import com.nego.ai.data.model.RoomSummary
+import com.nego.ai.data.model.RoomEnvelope
 import retrofit2.http.Body
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -18,8 +18,9 @@ import retrofit2.http.Path
  */
 interface BackendApi {
 
+    /** Response is {"room": {...}, "invite": "<bare code>"} — verified against a live call. */
     @POST("/api/rooms")
-    suspend fun createRoom(@Body body: CreateRoomRequest): RoomSummary
+    suspend fun createRoom(@Body body: CreateRoomRequest): RoomEnvelope
 
     @POST("/api/rooms/{room}/seller-offers/{offerId}/checkout")
     suspend fun startCheckout(
