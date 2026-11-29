@@ -206,6 +206,7 @@ private fun BuyerAgentCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = NegoSurface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -290,6 +291,7 @@ private fun SellerAgentCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = NegoSurface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -334,6 +336,7 @@ private fun AutopilotCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = com.nego.ai.ui.theme.NegoSurfaceRaised),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         shape = RoundedCornerShape(24.dp),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -422,6 +425,7 @@ private fun CheckoutVerificationCard(verification: com.nego.ai.ui.screens.Checko
     val accentColor = if (chosen != null) NegoMint else NegoRose
     Card(
         colors = CardDefaults.cardColors(containerColor = NegoSurface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -471,6 +475,7 @@ private fun SimulatedOfferCodeCard(code: String) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     Card(
         colors = CardDefaults.cardColors(containerColor = com.nego.ai.ui.theme.NegoGoldDim),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         shape = RoundedCornerShape(16.dp),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -516,6 +521,7 @@ private fun SimulatedOfferCodeCard(code: String) {
 private fun MandateCard(signed: com.nego.ai.trust.SignedMandate, verified: Boolean) {
     Card(
         colors = CardDefaults.cardColors(containerColor = NegoSurface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -548,6 +554,7 @@ private fun MandateCard(signed: com.nego.ai.trust.SignedMandate, verified: Boole
 private fun MediatorCard(busy: Boolean, outcome: com.nego.ai.ai.AgentOutcome?) {
     Card(
         colors = CardDefaults.cardColors(containerColor = NegoSurface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

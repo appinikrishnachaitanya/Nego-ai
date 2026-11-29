@@ -117,6 +117,7 @@ fun RoutingInspectorScreen(onBack: () -> Unit) {
             items(entries) { entry ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = NegoSurface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {

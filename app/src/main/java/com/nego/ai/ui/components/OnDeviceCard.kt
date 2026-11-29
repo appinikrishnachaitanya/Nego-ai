@@ -40,6 +40,7 @@ fun OnDeviceCard(viewModel: OnDeviceViewModel = viewModel()) {
 
     Card(
         colors = CardDefaults.cardColors(containerColor = NegoSurface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
