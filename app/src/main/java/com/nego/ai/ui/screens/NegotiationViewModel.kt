@@ -25,6 +25,25 @@ import kotlinx.coroutines.launch
 /** Shared across every phone in the same negotiation — see NegotiationRepository. */
 private const val ROOM_ID = "demo-room"
 
+enum class Fulfillment { PICKUP, DELIVERY }
+
+data class FulfillmentOption(val fulfillment: Fulfillment, val label: String, val totalCents: Int)
+
+/**
+ * The result of re-checking the *full* checkout total (item + delivery/pickup
+ * terms) against the buyer's signed limit, after the item price alone was
+ * already accepted. [chosen] is null when neither option fits — a real
+ * decline, not an error. [termsMatchVerified] stands in for what a real
+ * seller device would independently check: that the final terms it sees
+ * match exactly what the buyer's device signed.
+ */
+data class CheckoutVerification(
+    val chosen: FulfillmentOption?,
+    val explanation: String,
+    val lane: com.nego.ai.ai.Lane,
+    val termsMatchVerified: Boolean,
+)
+
 data class NegotiationUiState(
     val productName: String = "Standing Desk + Chair Bundle",
     val offerCents: Int = 29_000,
@@ -51,6 +70,19 @@ data class NegotiationUiState(
     val autopilotSummary: String? = null,
 
     val online: Boolean = true,
+
+    /**
+     * ShopSide's real merchant-side "Deal Rescue" page isn't deployed, so
+     * there's no way to get a real seller-offer id for checkout. This is a
+     * clearly-labeled stand-in generated once the deal is accepted, so the
+     * rest of the checkout → receipt → order-history path can still be
+     * exercised end to end.
+     */
+    val simulatedOfferCode: String? = null,
+
+    val deliveryFeeCents: Int = 1_200,
+    val preferredFulfillment: Fulfillment = Fulfillment.DELIVERY,
+    val checkoutVerification: CheckoutVerification? = null,
 )
 
 /** One round of agent-vs-agent haggling, as shown in the Autopilot timeline. */
@@ -117,6 +149,7 @@ class NegotiationViewModel(application: Application) : AndroidViewModel(applicat
     fun setBuyerLimit(cents: Int) = _state.update { it.copy(buyerLimitCents = cents) }
     fun setRequestedPrice(cents: Int) = _state.update { it.copy(requestedPriceCents = cents) }
     fun setFloorPrice(cents: Int) = _state.update { it.copy(floorPriceCents = cents) }
+    fun setPreferredFulfillment(f: Fulfillment) = _state.update { it.copy(preferredFulfillment = f) }
 
     fun runBuyerAgent() {
         val s = _state.value
@@ -134,6 +167,7 @@ class NegotiationViewModel(application: Application) : AndroidViewModel(applicat
 
             if (decision.kind == BuyerDecisionKind.ACCEPT) {
                 signMandateFor(decision)
+                recordAcceptance(decision.offerCents)
             }
 
             runCatching {
@@ -146,6 +180,93 @@ class NegotiationViewModel(application: Application) : AndroidViewModel(applicat
                 )
             }
             maybeRunMediator()
+        }
+    }
+
+    /**
+     * ShopSide's merchant-facing "Deal Rescue" page (where a real seller
+     * would accept this negotiated price and issue a seller-offer id) isn't
+     * deployed, so there's no legitimate way to obtain one. This generates a
+     * clearly-labeled stand-in instead, so checkout → receipt → order
+     * history can still be exercised end to end rather than dead-ending here.
+     */
+    private fun recordAcceptance(finalPriceCents: Int) {
+        val listPrice = SelectedProduct.listPriceCents ?: NegotiationUiState().offerCents
+        SelectedProduct.finalPriceCents = finalPriceCents
+        SelectedProduct.savedCents = (listPrice - finalPriceCents).coerceAtLeast(0)
+        val suffix = System.currentTimeMillis().toString(36).takeLast(6).uppercase()
+        _state.update { it.copy(simulatedOfferCode = "SIM-$suffix") }
+        verifyCheckoutAndTerms(finalPriceCents)
+    }
+
+    /**
+     * Checkout can add terms the negotiated item price never covered — here,
+     * a delivery fee if the buyer wants delivery instead of pickup. This
+     * re-checks the *full* total against the buyer's signed limit in plain
+     * Kotlin, same as every other decision in this app: the AI only narrates
+     * a verdict that's already been decided, never makes it. If neither
+     * fulfillment option fits, checkout is refused outright — the seller
+     * only ever learns that terms were declined, never why, and the buyer's
+     * limit never leaves this function.
+     */
+    private fun verifyCheckoutAndTerms(finalPriceCents: Int) {
+        viewModelScope.launch {
+            val s = _state.value
+            val pickup = FulfillmentOption(Fulfillment.PICKUP, "Pickup", finalPriceCents)
+            val delivery = FulfillmentOption(Fulfillment.DELIVERY, "Delivery", finalPriceCents + s.deliveryFeeCents)
+            val preferred = if (s.preferredFulfillment == Fulfillment.PICKUP) pickup else delivery
+            val fallback = if (s.preferredFulfillment == Fulfillment.PICKUP) delivery else pickup
+            val chosen = when {
+                preferred.totalCents <= s.buyerLimitCents -> preferred
+                fallback.totalCents <= s.buyerLimitCents -> fallback
+                else -> null
+            }
+
+            val result = NegoAgents.explainCheckoutDecision(
+                productName = s.productName,
+                chosenLabel = chosen?.label,
+                totalCents = chosen?.totalCents ?: preferred.totalCents,
+                limitCents = s.buyerLimitCents,
+                approved = chosen != null,
+            )
+            val outcome = result.getOrNull()
+
+            if (chosen != null) {
+                val mandate = PaymentMandate(offerId = ROOM_ID, productName = s.productName, maxAmountCents = chosen.totalCents)
+                val signed = MandateAuthority.sign(mandate)
+                val verified = MandateAuthority.verify(signed)
+                // Stands in for the seller's own device independently re-deriving
+                // these exact terms and checking them against what the buyer signed.
+                val termsMatch = verified && signed.mandate.productName == s.productName &&
+                    signed.mandate.maxAmountCents == chosen.totalCents
+                SelectedProduct.finalPriceCents = chosen.totalCents
+                SelectedProduct.savedCents = (
+                    (SelectedProduct.listPriceCents ?: finalPriceCents) - finalPriceCents
+                    ).coerceAtLeast(0)
+                _state.update {
+                    it.copy(
+                        signedMandate = signed,
+                        mandateVerified = verified,
+                        checkoutVerification = CheckoutVerification(
+                            chosen = chosen,
+                            explanation = outcome?.text.orEmpty(),
+                            lane = outcome?.lane ?: com.nego.ai.ai.Lane.UNAVAILABLE,
+                            termsMatchVerified = termsMatch,
+                        ),
+                    )
+                }
+            } else {
+                _state.update {
+                    it.copy(
+                        checkoutVerification = CheckoutVerification(
+                            chosen = null,
+                            explanation = outcome?.text.orEmpty(),
+                            lane = outcome?.lane ?: com.nego.ai.ai.Lane.UNAVAILABLE,
+                            termsMatchVerified = false,
+                        ),
+                    )
+                }
+            }
         }
     }
 
@@ -221,6 +342,7 @@ class NegotiationViewModel(application: Application) : AndroidViewModel(applicat
                 mediatorOutcome = null,
                 signedMandate = null,
                 mandateVerified = false,
+                simulatedOfferCode = null,
             )
         }
 
@@ -286,6 +408,7 @@ class NegotiationViewModel(application: Application) : AndroidViewModel(applicat
                 )
                 val valid = MandateAuthority.closedWithinOpen(open, closed)
                 NegotiationMemory.recordOutcome(getApplication(), s.buyerLimitCents, decision.offerCents, decision.kind)
+                recordAcceptance(decision.offerCents)
                 val savedVsList = listPrice - decision.offerCents
                 _state.update {
                     it.copy(

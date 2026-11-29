@@ -33,6 +33,10 @@ comes from *what we put in the prompt*, not from which lane handles it.
 | **Negotiation Writer** | Drafts a persuasive deal-rescue ask to a merchant | No |
 | **Room Digest** | Summarizes shared chat/saved items for two people shopping together | No secrets involved either way |
 | **Receipt Co-Pilot** | A celebratory one-liner once a purchase is captured | No |
+| **Product Discovery** | ReAct-pattern: AI parses a search query into a constrained filter, plain Kotlin applies it against the local catalog, AI narrates the results | No |
+| **Comparison Agent** | Summarizes the tradeoffs across the products you've picked to compare | No |
+| **Price-Tag Reading** | Multimodal — reads a photographed price tag and extracts the product/price | No |
+| **Order Insights** | One warm sentence about your negotiating track record, from your own order history | No — only aggregate counts/totals, never per-order detail |
 
 Every call goes through one front door — `HybridAgent.run()` — so "all AI
 inference goes through Firebase AI Logic" is true by construction, and every
@@ -136,14 +140,23 @@ an organizational reason to care about exactly this problem.
   above. See `ai/HybridAgent.kt`, `ai/NegoAgents.kt`, `ai/OnDeviceReadiness.kt`.
 - **Firebase App Check** — required by the hackathon rules; debug provider
   for judges, Play Integrity for release (`NegoApplication.kt`).
-- **Firebase Auth** (anonymous) — identity for Firestore security rules
-  without forcing a judge to create an account (`data/NegoAuth.kt`).
+- **Firebase Auth** (anonymous, with optional Google Sign-In upgrade) —
+  identity for Firestore security rules without forcing a judge to create
+  an account (`data/NegoAuth.kt`). Signing in with Google requires the
+  debug keystore's SHA-1 to be registered against the Android app in
+  Firebase — see Setup step 7, this is the single most common cause of a
+  Google Sign-In that silently does nothing.
 - **Cloud Firestore** — the shared negotiation room at
   `negotiations/{roomId}`. Two phones pointed at the same room see each
   agent's *public* output sync live — this is the real multi-device story,
   not just local state (`data/NegotiationRepository.kt`). Only public
   fields are ever written here; the same rule that keeps secrets out of AI
-  prompts keeps them out of Firestore.
+  prompts keeps them out of Firestore. Purchase history lives in a
+  top-level `orders/{orderId}` collection, scoped to `buyerUid` by a
+  security rule in `firestore.rules` — deployed with
+  `firebase deploy --only firestore:rules` (this project's Firestore
+  database is shared with the sibling VaultShield app, so this rule was
+  added alongside its existing rules, not instead of them).
 - Existing deployed backend (FastAPI, `services/api` in the ShopSide repo)
   is reused as-is for room creation, the merchant offer, and the real
   PayPal Sandbox checkout/capture — see `data/BackendApi.kt`.
@@ -181,6 +194,21 @@ comment on the Kotlin plugin version in `build.gradle.kts`.
    device. On-device Gemini Nano requires a device with AICore (Pixel 9+,
    Galaxy S25+, ...); everywhere else, every call still works — it just
    always lands in the cloud lane, visibly, in the Routing Inspector.
+7. If you want Google Sign-In to work (not just anonymous/guest), register
+   this build's signing certificate's SHA-1 against the Firebase Android
+   app, then re-download `google-services.json` so it picks up the new
+   OAuth Android client:
+   ```
+   keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android
+   firebase apps:android:sha:create <androidAppId> <SHA1-no-colons> --project <projectId>
+   ```
+   Without this step, tapping "Sign in with Google" reaches the real
+   account picker and looks like it's working, but Play Services silently
+   cancels the flow after an account is picked (`resultCode=0`,
+   `RESULT_CANCELED`) with no error shown — easy to mistake for a dead
+   button. This bit us during this session's testing; it's not an
+   emulator-only quirk, every signing certificate (debug or release) needs
+   its own SHA-1 registered.
 
 ## What's demo-ready vs. scaffolded
 

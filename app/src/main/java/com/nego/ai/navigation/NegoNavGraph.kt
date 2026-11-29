@@ -78,7 +78,7 @@ fun NegoNavGraph(navController: NavHostController = rememberNavController()) {
                 productName = SelectedProduct.name ?: DEMO_PRODUCT,
                 paymentId = paymentId,
                 captureId = captureId,
-                savedCents = 4_000,
+                savedCents = SelectedProduct.savedCents ?: 4_000,
             )
         }
     }

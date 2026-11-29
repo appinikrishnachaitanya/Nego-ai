@@ -351,6 +351,38 @@ object NegoAgents {
         return HybridAgent.run(agent = "Order Insights Agent", task = "Summarize purchase history", prompt = prompt)
     }
 
+    /**
+     * Checkout can add terms (delivery vs. pickup, a delivery fee) that were
+     * never part of the negotiated item price. This re-checks the *full*
+     * total against the buyer's signed limit in plain Kotlin before any
+     * mandate is signed for checkout — the AI only narrates a decision
+     * that's already been made, same split as every other agent here.
+     */
+    suspend fun explainCheckoutDecision(
+        productName: String,
+        chosenLabel: String?,
+        totalCents: Int,
+        limitCents: Int,
+        approved: Boolean,
+    ): Result<AgentOutcome> {
+        val prompt = if (approved) {
+            """
+                A shopper agreed to buy "$productName". With $chosenLabel added, the total comes to
+                ${formatCents(totalCents)}, which is within their signed limit of ${formatCents(limitCents)}.
+                In ONE short, warm sentence, confirm checkout can proceed at this total.
+                Do not invent any other numbers.
+            """.trimIndent()
+        } else {
+            """
+                A shopper agreed to buy "$productName", but once delivery/pickup terms were added the
+                total reached ${formatCents(totalCents)}, which is OVER their signed limit of
+                ${formatCents(limitCents)}. In ONE short, matter-of-fact sentence, explain checkout was
+                declined and nothing was charged. Do not invent any other numbers.
+            """.trimIndent()
+        }
+        return HybridAgent.run(agent = "Checkout Verifier", task = "Explain checkout total decision", prompt = prompt)
+    }
+
     private fun fallbackExplanation(kind: BuyerDecisionKind, productName: String) = when (kind) {
         BuyerDecisionKind.ACCEPT -> "This offer on $productName works — accepting it."
         BuyerDecisionKind.COUNTER -> "Close, but let's ask for a bit more on $productName."
