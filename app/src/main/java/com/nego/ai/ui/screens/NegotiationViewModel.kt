@@ -1,13 +1,19 @@
 package com.nego.ai.ui.screens
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nego.ai.ai.AgentOutcome
 import com.nego.ai.ai.BuyerDecision
+import com.nego.ai.ai.BuyerDecisionKind
 import com.nego.ai.ai.NegoAgents
 import com.nego.ai.ai.SellerCounter
 import com.nego.ai.data.NegoAuth
+import com.nego.ai.data.NegotiationMemory
 import com.nego.ai.data.NegotiationRepository
+import com.nego.ai.trust.MandateAuthority
+import com.nego.ai.trust.PaymentMandate
+import com.nego.ai.trust.SignedMandate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -22,6 +28,7 @@ data class NegotiationUiState(
     val buyerLimitCents: Int = 25_000, // never leaves this screen's state — never read by HybridAgent
     val buyerDecision: BuyerDecision? = null,
     val buyerBusy: Boolean = false,
+    val personalizationHint: String? = null,
 
     val demandSummary: String = "a standing desk and ergonomic chair bundle",
     val requestedPriceCents: Int = 25_000,
@@ -31,20 +38,29 @@ data class NegotiationUiState(
 
     val mediatorOutcome: AgentOutcome? = null,
     val mediatorBusy: Boolean = false,
+
+    val signedMandate: SignedMandate? = null,
+    val mandateVerified: Boolean = false,
 )
 
 /**
  * Orchestrates three independent agents (see [NegoAgents]) and syncs their
  * *public* outputs to Firestore via [NegotiationRepository] so a second
- * phone in the same room sees the negotiation progress live.
+ * phone in the same room sees the negotiation progress live. Also drives
+ * two frontier features that are genuinely still being worked out
+ * industry-wide, not settled: a device-signed payment mandate
+ * ([com.nego.ai.trust.MandateAuthority], inspired by Google's early-stage
+ * Agent Payments Protocol) and on-device negotiation personalization
+ * ([NegotiationMemory]) that never syncs off this phone.
  */
-class NegotiationViewModel : ViewModel() {
+class NegotiationViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _state = MutableStateFlow(NegotiationUiState())
     val state: StateFlow<NegotiationUiState> = _state
 
     init {
         viewModelScope.launch { runCatching { NegoAuth.ensureSignedIn() } }
+        _state.update { it.copy(personalizationHint = NegotiationMemory.personalizationHint(getApplication())) }
     }
 
     fun setOffer(cents: Int) = _state.update { it.copy(offerCents = cents) }
@@ -60,8 +76,15 @@ class NegotiationViewModel : ViewModel() {
                 offerCents = s.offerCents,
                 productName = s.productName,
                 buyerLimitCents = s.buyerLimitCents, // stays local — only used for the Kotlin comparison inside this call
+                personalizationHint = s.personalizationHint,
             )
             _state.update { it.copy(buyerDecision = decision, buyerBusy = false) }
+
+            NegotiationMemory.recordOutcome(getApplication(), s.buyerLimitCents, decision.offerCents, decision.kind)
+
+            if (decision.kind == BuyerDecisionKind.ACCEPT) {
+                signMandateFor(decision)
+            }
 
             runCatching {
                 NegotiationRepository.pushBuyerDecision(
@@ -74,6 +97,23 @@ class NegotiationViewModel : ViewModel() {
             }
             maybeRunMediator()
         }
+    }
+
+    /**
+     * Signs a [PaymentMandate] capping what Nego may pay at exactly the
+     * already-decided offer amount — the signature comes from this device's
+     * Android Keystore key, never from the LLM. See MandateAuthority's doc
+     * for why that split matters.
+     */
+    private fun signMandateFor(decision: BuyerDecision) {
+        val mandate = PaymentMandate(
+            offerId = ROOM_ID,
+            productName = _state.value.productName,
+            maxAmountCents = decision.offerCents,
+        )
+        val signed = MandateAuthority.sign(mandate)
+        val verified = MandateAuthority.verify(signed)
+        _state.update { it.copy(signedMandate = signed, mandateVerified = verified) }
     }
 
     fun runSellerAgent() {

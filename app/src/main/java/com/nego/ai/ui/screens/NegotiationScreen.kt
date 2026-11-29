@@ -93,6 +93,7 @@ fun NegotiationScreen(
                 decisionKind = state.buyerDecision?.kind,
                 explanation = state.buyerDecision?.explanation,
                 lane = state.buyerDecision?.lane,
+                personalizationHint = state.personalizationHint,
                 onOfferChange = viewModel::setOffer,
                 onLimitChange = viewModel::setBuyerLimit,
                 onRun = viewModel::runBuyerAgent,
@@ -114,6 +115,10 @@ fun NegotiationScreen(
                 MediatorCard(busy = state.mediatorBusy, outcome = state.mediatorOutcome)
             }
 
+            state.signedMandate?.let { signed ->
+                MandateCard(signed = signed, verified = state.mandateVerified)
+            }
+
             if (state.buyerDecision?.kind == BuyerDecisionKind.ACCEPT) {
                 Button(
                     onClick = onProceedToCheckout,
@@ -132,6 +137,7 @@ private fun BuyerAgentCard(
     decisionKind: BuyerDecisionKind?,
     explanation: String?,
     lane: com.nego.ai.ai.Lane?,
+    personalizationHint: String?,
     onOfferChange: (Int) -> Unit,
     onLimitChange: (Int) -> Unit,
     onRun: () -> Unit,
@@ -147,6 +153,13 @@ private fun BuyerAgentCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = NegoTextSecondary,
             )
+            if (personalizationHint != null) {
+                Text(
+                    "🧠 Learned on this device: $personalizationHint",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = NegoMint,
+                )
+            }
 
             MoneyField("Incoming offer", offerCents, onOfferChange)
             PrivateMoneyField("Your limit", limitCents, onLimitChange, allowVoice = true)
@@ -213,6 +226,38 @@ private fun SellerAgentCard(
                 }
                 Text(message, color = Color.White, style = MaterialTheme.typography.bodyMedium)
             }
+        }
+    }
+}
+
+@Composable
+private fun MandateCard(signed: com.nego.ai.trust.SignedMandate, verified: Boolean) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = NegoSurface),
+        shape = RoundedCornerShape(20.dp),
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Icon(Icons.Filled.Lock, contentDescription = null, tint = NegoMint, modifier = Modifier.height(18.dp))
+                Text("Signed Payment Mandate", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            }
+            Text(
+                "Device-signed cap of ${formatCents(signed.mandate.maxAmountCents)} — inspired by the " +
+                    "industry's own early-stage Agent Payments Protocol. Signed by this device's Keystore " +
+                    "key, not the AI, so the model can draft but never authorize a payment.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NegoTextSecondary,
+            )
+            Text(
+                if (verified) "✓ Signature verified locally" else "✗ Signature failed verification",
+                color = if (verified) NegoMint else NegoRose,
+                style = MaterialTheme.typography.labelMedium,
+            )
+            Text(
+                "sig: ${signed.signatureBase64.take(24)}…",
+                color = NegoTextMuted,
+                style = MaterialTheme.typography.labelSmall,
+            )
         }
     }
 }

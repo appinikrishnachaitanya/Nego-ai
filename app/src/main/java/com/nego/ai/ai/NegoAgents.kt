@@ -42,6 +42,7 @@ object NegoAgents {
         offerCents: Int,
         productName: String,
         buyerLimitCents: Int,
+        personalizationHint: String? = null,
     ): BuyerDecision {
         val kind = when {
             offerCents <= buyerLimitCents -> BuyerDecisionKind.ACCEPT
@@ -55,11 +56,17 @@ object NegoAgents {
             BuyerDecisionKind.WALK_AWAY -> "walk away from"
         }
 
+        // personalizationHint is a human-written sentence derived from this device's
+        // own negotiation history (see NegotiationMemory) — never the limit itself,
+        // never a raw number from past sessions. It's what makes repeated use of
+        // Nego feel like *your* agent rather than a generic one.
+        val personalizationLine = personalizationHint?.let { "\nFor context on this buyer's style: $it" }.orEmpty()
+
         val prompt = """
             You are a friendly shopping co-pilot writing ONE short sentence (max 20 words)
             for a buyer who is about to $verb an offer of ${formatCents(offerCents)}
             on "$productName". Do not invent numbers. Do not mention any budget or limit.
-            Just explain the decision warmly, like a trusted friend.
+            Just explain the decision warmly, like a trusted friend.$personalizationLine
         """.trimIndent()
 
         val result = HybridAgent.run(

@@ -40,6 +40,29 @@ call is logged to the **Routing Inspector** with the real lane it ran on
 (read from `GenerateContentResponse.inferenceSource`, not guessed) and which
 fields were withheld from its prompt.
 
+## Two frontier bets — where the market is still building
+
+Market research for this submission, not guesses:
+
+1. **Device-signed payment mandates.** Google's Agent Payments Protocol
+   (AP2) was donated to the FIDO Alliance in April 2026 and is still at
+   v0.2 — agent identity and mandate revocation are explicitly open
+   problems industry-wide. Nego implements a small, honest slice of the
+   same idea with Android Keystore: the Buyer Agent's accepted offer is
+   signed by a non-exportable, on-device key *before* checkout, and the
+   signature is verified locally. The LLM drafts explanations; it never
+   signs a payment — only this device's hardware-backed key can.
+   See `trust/PaymentMandate.kt`.
+2. **On-device negotiation personalization.** Stanford HAI's 2026 work on
+   portable personal memory and the broader AI-memory-market literature
+   converge on the same unsolved problem: personalization that survives
+   across sessions without becoming a privacy liability. `NegotiationMemory`
+   stores only the *ratio* of past accepted offers to the buyer's limit, in
+   plain SharedPreferences, never synced anywhere — and even that ratio
+   never reaches an AI prompt directly, only a human-written sentence
+   derived from it does. The Buyer Agent genuinely gets more personal the
+   more you use it, on this device alone.
+
 ## Firebase, used properly (not just AI Logic)
 
 - **Firebase AI Logic** (`com.google.firebase:firebase-ai` +
