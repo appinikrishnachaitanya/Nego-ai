@@ -31,13 +31,13 @@ android {
 
     buildTypes {
         debug {
-            buildConfigField("String", "BACKEND_URL", "\"https://your-shopside-backend.run.app\"")
+            buildConfigField("String", "BACKEND_URL", "\"https://shopside-backend-api-40155209903.us-central1.run.app\"")
             buildConfigField("Boolean", "USE_APP_CHECK_DEBUG", "true")
         }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            buildConfigField("String", "BACKEND_URL", "\"https://your-shopside-backend.run.app\"")
+            buildConfigField("String", "BACKEND_URL", "\"https://shopside-backend-api-40155209903.us-central1.run.app\"")
             buildConfigField("Boolean", "USE_APP_CHECK_DEBUG", "false")
         }
     }
