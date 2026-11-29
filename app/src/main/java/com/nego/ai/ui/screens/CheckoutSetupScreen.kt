@@ -115,7 +115,7 @@ fun CheckoutSetupScreen(
                 }
 
                 is RoomCreationState.Failed -> {
-                    Card(colors = CardDefaults.cardColors(containerColor = NegoSurface), shape = RoundedCornerShape(16.dp)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = NegoSurface), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(16.dp)) {
                         Text(
                             "Couldn't create the room: ${s.message}",
                             color = NegoRose,
@@ -129,7 +129,7 @@ fun CheckoutSetupScreen(
                 }
 
                 is RoomCreationState.Created -> {
-                    Card(colors = CardDefaults.cardColors(containerColor = NegoGoldDim), shape = RoundedCornerShape(16.dp)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = NegoGoldDim), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(16.dp)) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = NegoMint, modifier = Modifier.size(20.dp))
                             Text(
@@ -141,14 +141,14 @@ fun CheckoutSetupScreen(
                         }
                     }
 
-                    Card(colors = CardDefaults.cardColors(containerColor = NegoSurface), shape = RoundedCornerShape(16.dp)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = NegoSurface), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(16.dp)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             CopyableField(label = "Room ID", value = s.roomId, clipboard = clipboard)
                             CopyableField(label = "Invite code", value = s.invite, clipboard = clipboard)
                         }
                     }
 
-                    Card(colors = CardDefaults.cardColors(containerColor = NegoSurface), shape = RoundedCornerShape(16.dp)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = NegoSurface), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(16.dp)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
                                 "Next: have a merchant accept a Deal Rescue offer for this room at " +

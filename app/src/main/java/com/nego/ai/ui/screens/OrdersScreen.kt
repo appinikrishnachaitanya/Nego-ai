@@ -92,6 +92,7 @@ fun OrdersScreen(onBack: () -> Unit, viewModel: OrdersViewModel = viewModel()) {
                     item {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = NegoGoldDim),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                             shape = RoundedCornerShape(16.dp),
                         ) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -102,7 +103,7 @@ fun OrdersScreen(onBack: () -> Unit, viewModel: OrdersViewModel = viewModel()) {
                     }
                 }
                 items(state.orders, key = { it.id }) { order ->
-                    Card(colors = CardDefaults.cardColors(containerColor = NegoSurface), shape = RoundedCornerShape(16.dp)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = NegoSurface), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(16.dp)) {
                         Row(Modifier.padding(14.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier.size(40.dp).background(NegoGoldDim, CircleShape),

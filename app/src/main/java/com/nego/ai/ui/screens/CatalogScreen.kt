@@ -353,7 +353,7 @@ private fun ShopTabContent(state: CatalogUiState, viewModel: CatalogViewModel, o
         }
 
         state.discoveryResult?.let { result ->
-            Card(colors = CardDefaults.cardColors(containerColor = NegoSurfaceRaised), shape = RoundedCornerShape(14.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = NegoSurfaceRaised), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(14.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         AgentLaneBadge(result.parseLane)
@@ -442,7 +442,7 @@ private fun ScanTabContent(
         }
 
         state.scanResult?.let { reading ->
-            Card(colors = CardDefaults.cardColors(containerColor = NegoSurfaceRaised), shape = RoundedCornerShape(14.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = NegoSurfaceRaised), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(14.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AgentLaneBadge(reading.lane)
                     Text(
@@ -475,7 +475,7 @@ private fun CompareTabContent(state: CatalogUiState, viewModel: CatalogViewModel
             )
         } else {
             selected.forEach { product ->
-                Card(colors = CardDefaults.cardColors(containerColor = NegoSurface), shape = RoundedCornerShape(14.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = NegoSurface), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(14.dp)) {
                     Row(
                         Modifier.padding(14.dp).fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -500,7 +500,7 @@ private fun CompareTabContent(state: CatalogUiState, viewModel: CatalogViewModel
             ) { Text(if (state.comparing) "Comparing..." else "Compare these ${selected.size}") }
 
             state.comparisonText?.let { text ->
-                Card(colors = CardDefaults.cardColors(containerColor = NegoSurfaceRaised), shape = RoundedCornerShape(14.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = NegoSurfaceRaised), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(14.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         state.comparisonLane?.let { AgentLaneBadge(it) }
                         Text(text, color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
@@ -543,6 +543,7 @@ private fun ProductCard(
     val (tileStart, tileEnd) = TileGradients[tileIndex % TileGradients.size]
     Card(
         colors = CardDefaults.cardColors(containerColor = NegoSurface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onChoose),
     ) {
