@@ -45,4 +45,7 @@ captures/
 # .example checked in, but never the real one, since it names this exact
 # Firebase project and we don't want a stale copy drifting from the console.
 app/google-services.json
+functions/node_modules/
+functions/.env*
+functions/.secret.local
 

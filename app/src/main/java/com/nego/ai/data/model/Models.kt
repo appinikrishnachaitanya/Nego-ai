@@ -34,6 +34,26 @@ data class CheckoutResponse(
     val status: String,
 )
 
+data class MerchantCheckoutLine(
+    val product: String,
+    val variant: String,
+    val quantity: Int,
+    val price: Int,
+    val name: String,
+)
+
+data class MerchantCheckout(
+    val id: String,
+    val items: List<MerchantCheckoutLine>,
+    val total: Int,
+    val currency: String,
+    val status: String,
+    val capture: String?,
+    @Json(name = "quote_id") val quoteId: String?,
+    @Json(name = "merchant_name") val merchantName: String?,
+    @Json(name = "reference_total") val referenceTotal: Int?,
+)
+
 /**
  * NOTE for whoever owns services/api: `POST /api/rooms/{r}/payments/{id}/create`
  * currently returns only {status, order_id, local_order_id, capture} — the raw
@@ -50,12 +70,7 @@ data class PaymentActionResponse(
     @Json(name = "approve_url") val approveUrl: String? = null,
 )
 
-/**
- * A real product from the already-deployed backend's catalog
- * (`GET /api/catalog`) — verified live: id/name/price/currency/description/
- * category are always present; everything else the backend returns is
- * ignored here on purpose (Moshi skips unknown fields).
- */
+/** A retailer listing with the current eligible USD offer, priced in cents. */
 data class CatalogProduct(
     val id: String,
     val name: String,
@@ -63,12 +78,52 @@ data class CatalogProduct(
     val currency: String,
     val description: String,
     val category: String,
+    val retailer: String = "",
+)
+
+data class ProductSearchRequest(val query: String)
+
+data class ProductSearchResponse(val products: List<ProviderProduct>)
+
+data class ProviderProduct(
+    val id: String,
+    val name: String,
+    val description: String?,
+    val category: String?,
+    val source: String,
+    val offers: List<ProviderOffer>,
+)
+
+data class ProviderOffer(
+    val retailer: String,
+    @Json(name = "price_cents") val priceCents: Long?,
+    val currency: String,
+    val availability: String?,
 )
 
 data class SellerOffer(
     val id: String,
     @Json(name = "price_cents") val priceCents: Int,
-    @Json(name = "reference_price_cents") val referencePriceCents: Int,
-    @Json(name = "merchant_name") val merchantName: String,
+    @Json(name = "merchant_name") val merchantName: String? = null,
     val status: String,
+)
+
+data class MerchantOffers(
+    @Json(name = "flash_offers") val offers: List<SellerOffer> = emptyList(),
+)
+
+data class MerchantOfferConsent(
+    val enabled: Boolean = true,
+    @Json(name = "command_id") val commandId: String,
+    @Json(name = "require_human_approval") val requireHumanApproval: Boolean = true,
+)
+
+data class MerchantOffersRequestResult(
+    @Json(name = "opportunity_count") val opportunityCount: Int,
+)
+
+data class MerchantOfferAcceptance(
+    @Json(name = "command_id") val commandId: String,
+    @Json(name = "offer_id") val offerId: String,
+    val action: String = "accept",
 )

@@ -34,13 +34,13 @@ private data class Palette(
 )
 
 private val LightPalette = Palette(
-    ink = Color(0xFFF6F5FB),
+    ink = Color(0xFFF6F7F2),
     surface = Color(0xFFFFFFFF),
-    surfaceRaised = Color(0xFFF1EEFB),
-    border = Color(0xFFE3E0F3),
-    violet = Color(0xFF6C5CE7),
-    violetDeep = Color(0xFF4B3FC2),
-    violetGlow = Color(0xFFEDE9FE),
+    surfaceRaised = Color(0xFFEEF2E8),
+    border = Color(0xFFD9E1D1),
+    violet = Color(0xFF265448),
+    violetDeep = Color(0xFF143B32),
+    violetGlow = Color(0xFFDDEBDD),
     mint = Color(0xFF15803D),
     mintDim = Color(0xFFDCFCE7),
     azure = Color(0xFF0369A1),
@@ -48,9 +48,9 @@ private val LightPalette = Palette(
     gold = Color(0xFFB45309),
     goldDim = Color(0xFFFEF0DB),
     rose = Color(0xFFE11D48),
-    textPrimary = Color(0xFF1A1A24),
-    textSecondary = Color(0xFF5B5970),
-    textMuted = Color(0xFF9B99AD),
+    textPrimary = Color(0xFF1A2520),
+    textSecondary = Color(0xFF4D5D54),
+    textMuted = Color(0xFF627269),
 )
 
 private val MidnightPalette = Palette(

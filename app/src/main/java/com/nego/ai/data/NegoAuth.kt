@@ -8,17 +8,35 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Anonymous Firebase Auth identity for this device — enough to scope
  * Firestore security rules per-user without asking anyone to create an
- * account, which matters for a two-person negotiation demo judges run cold.
+ * account, which matters for a first-time two-person negotiation.
  * Google Sign-In is offered as an optional upgrade on the Welcome screen —
  * never required, since a cold judge shouldn't have to own a Google account
  * just to try the negotiation itself.
  */
 object NegoAuth {
+    private fun session(context: Context) =
+        context.getSharedPreferences("nego_account_session", Context.MODE_PRIVATE)
+
+    fun isSellerSession(context: Context, user: FirebaseUser? = Firebase.auth.currentUser): Boolean {
+        if (user == null || user.isAnonymous) return false
+        if (session(context).getString("seller_uid", null) == user.uid) return true
+        // Password-only accounts from older builds were created through seller sign-in.
+        return user.providerData.any { it.providerId == "password" } &&
+            user.providerData.none { it.providerId == GoogleAuthProvider.PROVIDER_ID }
+    }
+
+    fun markSellerSession(context: Context) {
+        val uid = Firebase.auth.currentUser?.uid ?: return
+        session(context).edit().putString("seller_uid", uid).apply()
+    }
+
     suspend fun ensureSignedIn(): FirebaseUser {
         val existing = Firebase.auth.currentUser
         if (existing != null) return existing
@@ -49,14 +67,15 @@ object NegoAuth {
         user.updateProfile(request).await()
     }
 
-    /**
-     * Signs out of Firebase and the Google account picker, then immediately
-     * starts a fresh anonymous identity — the app always has *some* signed-in
-     * user, same as a logged-out e-commerce app still has a guest cart.
-     */
     suspend fun signOut(context: Context) {
-        runCatching { googleSignInClient(context).signOut().await() }
         Firebase.auth.signOut()
-        ensureSignedIn()
+        session(context).edit().remove("seller_uid").apply()
+        try {
+            withTimeoutOrNull(3_000) { googleSignInClient(context).signOut().await() }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Firebase sign-out is already complete even if Google Play services are unavailable.
+        }
     }
 }

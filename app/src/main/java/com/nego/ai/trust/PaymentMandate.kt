@@ -17,13 +17,8 @@ import java.security.spec.ECGenParameterSpec
  * industry-wide. This is a deliberately small, honest slice of that idea —
  * not a claim of AP2 compliance.
  *
- * The critical property this preserves: the mandate's [maxAmountCents] is
- * set from the Buyer Agent's already-local, already-deterministic decision
- * (see [com.nego.ai.ai.NegoAgents.buyerAgentDecide]) — never from the LLM's
- * generated text. The model can draft an explanation; it can never sign a
- * payment. Only this device's private key, held in the Android Keystore
- * (non-exportable — it never leaves secure hardware, let alone the device),
- * can do that.
+ * The checkout flow signs the exact quote the buyer approves. The signing key
+ * stays in Android Keystore and the model can only draft an explanation.
  */
 /**
  * OPEN: signed by the human up front — "my agent may settle this for at most X".
@@ -38,10 +33,12 @@ data class PaymentMandate(
     val maxAmountCents: Int,
     val type: MandateType = MandateType.CLOSED,
     val issuedAtMs: Long = System.currentTimeMillis(),
+    val checkoutTermsDigest: String? = null,
 ) {
     /** Canonical, order-stable string that is actually signed/verified. */
     fun canonical(): String =
-        "type=$type;offer=$offerId;product=$productName;max=$maxAmountCents;issued=$issuedAtMs"
+        "type=$type;offer=$offerId;product=$productName;max=$maxAmountCents;issued=$issuedAtMs" +
+            (checkoutTermsDigest?.let { ";checkoutTerms=$it" } ?: "")
 }
 
 data class SignedMandate(
@@ -117,4 +114,7 @@ object MandateAuthority {
             update(signed.mandate.canonical().toByteArray())
         }.verify(Base64.decode(signed.signatureBase64, Base64.NO_WRAP))
     }.getOrDefault(false)
+
+    fun verifyCheckout(signed: SignedMandate, quote: CheckoutQuote): Boolean =
+        quote.matches(signed.mandate) && verify(signed)
 }

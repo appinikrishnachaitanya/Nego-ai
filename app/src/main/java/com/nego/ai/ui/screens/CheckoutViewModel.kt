@@ -1,108 +1,153 @@
 package com.nego.ai.ui.screens
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nego.ai.data.BackendClient
-import com.nego.ai.data.SelectedProduct
-import kotlinx.coroutines.delay
+import com.nego.ai.data.CartLine
+import com.nego.ai.data.model.MerchantCheckout
+import com.nego.ai.trust.CheckoutFulfillment
+import com.nego.ai.trust.CheckoutQuote
+import com.nego.ai.trust.MandateAuthority
+import com.nego.ai.trust.SignedMandate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 
-/**
- * Drives the real Sandbox checkout against the already-deployed backend:
- * start checkout -> create PayPal order -> buyer approves in a Custom Tab ->
- * capture -> verified receipt. See BackendApi for the exact endpoints reused
- * from services/api, and Models.kt for the one small backend addition
- * (`approve_url`) this flow currently depends on.
- */
 sealed interface CheckoutStage {
     data object Idle : CheckoutStage
-    data object StartingCheckout : CheckoutStage
-    data class AwaitingApproval(val paymentId: String, val approveUrl: String) : CheckoutStage
-    data object Capturing : CheckoutStage
-    data class Captured(val paymentId: String, val captureId: String?, val totalCents: Int) : CheckoutStage
+    data object Loading : CheckoutStage
+    data class Review(val checkout: MerchantCheckout, val message: String? = null) : CheckoutStage
+    data class AwaitingApproval(
+        val checkout: MerchantCheckout,
+        val approval: SignedMandate,
+        val approveUrl: String,
+        val message: String? = null,
+    ) : CheckoutStage
+    data class Captured(val checkout: MerchantCheckout, val captureId: String) : CheckoutStage
     data class Failed(val message: String) : CheckoutStage
 }
 
 class CheckoutViewModel : ViewModel() {
-
+    private val api get() = BackendClient.api
     private val _stage = MutableStateFlow<CheckoutStage>(CheckoutStage.Idle)
     val stage: StateFlow<CheckoutStage> = _stage
 
     fun startCheckout(roomId: String, offerId: String) {
-        _stage.update { CheckoutStage.StartingCheckout }
-
-        // ShopSide's real merchant page (where a seller accepts a Deal Rescue
-        // offer and issues this id) isn't deployed — see SIM- codes generated
-        // in NegotiationViewModel. A real id would never collide with this
-        // prefix, so detecting it is safe, and it lets checkout → receipt →
-        // order history still be exercised end to end instead of dead-ending
-        // on a 404 this app has no way to work around.
-        if (offerId.startsWith("SIM-")) {
-            viewModelScope.launch {
-                delay(600)
-                _stage.update {
-                    CheckoutStage.Captured(
-                        paymentId = "SIM-PAY-$offerId",
-                        captureId = null,
-                        totalCents = SelectedProduct.finalPriceCents ?: 0,
-                    )
-                }
+        if (_stage.value != CheckoutStage.Idle && _stage.value !is CheckoutStage.Failed) return
+        runCheckout {
+            val checkout = currentCheckout(roomId) ?: run {
+                val created = api.startCheckout(roomId, offerId)
+                checkNotNull(currentCheckout(roomId)).also { check(it.id == created.id) }
             }
-            return
+            check(checkout.quoteId == offerId && checkout.total > 0 && checkout.currency == "USD" &&
+                checkout.items.isNotEmpty()) {
+                "The selected offer does not match the seller’s checkout."
+            }
+            if (checkout.status == "paid" && !checkout.capture.isNullOrBlank()) {
+                CheckoutStage.Captured(checkout, checkout.capture)
+            } else {
+                CheckoutStage.Review(checkout)
+            }
         }
+    }
 
-        viewModelScope.launch {
-            try {
-                val checkout = BackendClient.api.startCheckout(roomId, offerId)
-                val created = BackendClient.api.createPayment(roomId, checkout.id)
-                // ShopSide's `payment()` doesn't return `approve_url` yet (the TODO in
-                // Models.kt) — rather than change that repo, build it client-side from
-                // the PayPal order id: `checkoutnow?token=<order_id>` is PayPal's own,
-                // documented Sandbox approval-redirect URL, not a guess. Prefer the
-                // backend's own value the moment it starts sending one.
-                val approveUrl = created.approveUrl
-                    ?: created.providerOrderId?.let { orderId ->
-                        "https://www.sandbox.paypal.com/checkoutnow?token=$orderId"
-                    }
-                if (approveUrl == null) {
-                    _stage.update {
-                        CheckoutStage.Failed(
-                            "No PayPal order id returned — can't build an approval URL.",
-                        )
-                    }
-                } else {
-                    _stage.update { CheckoutStage.AwaitingApproval(checkout.id, approveUrl) }
+    fun approveQuote(roomId: String) {
+        val review = _stage.value as? CheckoutStage.Review ?: return
+        runCheckout(onFailure = { review.copy(message = it) }) {
+            val approval = MandateAuthority.sign(review.checkout.asQuote().toMandate())
+            val latest = requireMatchingQuote(roomId, review.checkout, approval)
+            val payment = api.createPayment(roomId, latest.id)
+            if (payment.status == "paid" && !payment.captureId.isNullOrBlank()) {
+                CheckoutStage.Captured(latest, payment.captureId)
+            } else {
+                val url = payment.approveUrl ?: payment.providerOrderId?.let {
+                    "https://www.sandbox.paypal.com/checkoutnow?token=${Uri.encode(it)}"
+                } ?: error("PayPal approval is unavailable.")
+                val target = Uri.parse(url)
+                check(target.scheme == "https" && target.host == "www.sandbox.paypal.com" &&
+                    target.userInfo == null && target.port in listOf(-1, 443)) {
+                    "PayPal returned an unexpected approval address."
                 }
-            } catch (e: Exception) {
-                _stage.update { CheckoutStage.Failed(e.message ?: "Checkout failed") }
+                CheckoutStage.AwaitingApproval(latest, approval, url)
             }
         }
     }
 
     fun confirmCaptured(roomId: String) {
-        val current = _stage.value
-        if (current !is CheckoutStage.AwaitingApproval) return
-        _stage.update { CheckoutStage.Capturing }
-        viewModelScope.launch {
-            try {
-                val result = BackendClient.api.capturePayment(roomId, current.paymentId)
-                if (result.status == "paid") {
-                    _stage.update {
-                        CheckoutStage.Captured(
-                            paymentId = current.paymentId,
-                            captureId = result.captureId,
-                            totalCents = 0,
-                        )
-                    }
-                } else {
-                    _stage.update { CheckoutStage.Failed("Capture returned status=${result.status}") }
-                }
-            } catch (e: Exception) {
-                _stage.update { CheckoutStage.Failed(e.message ?: "Capture failed") }
+        val pending = _stage.value as? CheckoutStage.AwaitingApproval ?: return
+        runCheckout(onFailure = { pending.copy(message = it) }) {
+            val latest = requireMatchingQuote(roomId, pending.checkout, pending.approval)
+            if (latest.status == "paid" && !latest.capture.isNullOrBlank()) {
+                return@runCheckout CheckoutStage.Captured(latest, latest.capture)
+            }
+            val result = try {
+                api.capturePayment(roomId, latest.id)
+            } catch (_: HttpException) {
+                api.paymentStatus(roomId, latest.id)
+            }
+            if (result.status == "paid" && !result.captureId.isNullOrBlank()) {
+                CheckoutStage.Captured(latest, result.captureId)
+            } else {
+                pending.copy(message = "Payment is still unverified. Check PayPal and try confirming again.")
             }
         }
     }
+
+    private fun runCheckout(
+        onFailure: (String) -> CheckoutStage = { CheckoutStage.Failed(it) },
+        action: suspend () -> CheckoutStage,
+    ) {
+        _stage.value = CheckoutStage.Loading
+        viewModelScope.launch {
+            _stage.value = try {
+                action()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: HttpException) {
+                onFailure(
+                    when (error.code()) {
+                        401, 403 -> "Only the merchant room’s payer can review this checkout."
+                        404, 409 -> "The seller offer is unavailable. Confirm it has been accepted and is still valid."
+                        else -> "The payment service is unavailable. Check your connection and try again."
+                    },
+                )
+            } catch (error: IllegalStateException) {
+                onFailure(error.message ?: "The seller’s quote could not be verified.")
+            } catch (_: Exception) {
+                onFailure("Couldn’t reach the payment service. Try again.")
+            }
+        }
+    }
+
+    private suspend fun requireMatchingQuote(
+        roomId: String,
+        previous: MerchantCheckout,
+        signed: SignedMandate,
+    ): MerchantCheckout {
+        val latest = currentCheckout(roomId)
+        check(latest != null && latest.quoteId == previous.quoteId &&
+            MandateAuthority.verifyCheckout(signed, latest.asQuote())) {
+            "The seller’s quote changed. Return to checkout and review the updated terms."
+        }
+        return latest
+    }
+
+    private suspend fun currentCheckout(roomId: String): MerchantCheckout? {
+        val response = api.currentCheckout(roomId)
+        if (!response.isSuccessful) throw HttpException(response)
+        return response.body()
+    }
+
+    private fun MerchantCheckout.asQuote(): CheckoutQuote = CheckoutQuote(
+        offerId = id,
+        lines = items.map { CartLine("${it.product}:${it.variant}", it.name, it.price, it.quantity) },
+        fulfillment = CheckoutFulfillment.MERCHANT_TERMS,
+        feeCents = 0,
+        currency = currency,
+        merchantTotalCents = total,
+        merchantName = merchantName,
+    )
 }

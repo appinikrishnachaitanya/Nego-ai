@@ -13,7 +13,12 @@ data class OrderRecord(
     val captureId: String? = null,
     val savedCents: Int = 0,
     val timestampMs: Long = 0L,
-)
+) {
+    val paymentLabel: String get() = when {
+        !captureId.isNullOrBlank() -> "PayPal capture recorded."
+        else -> "Capture status unavailable."
+    }
+}
 
 /**
  * Purchase history, scoped to this signed-in identity (anonymous or Google)
@@ -54,6 +59,7 @@ object OrderHistory {
                 savedCents = doc.getLong("savedCents")?.toInt() ?: 0,
                 timestampMs = doc.getLong("timestampMs") ?: 0L,
             )
-        }
+        }.filterNot { it.paymentId.startsWith("CART-PAY-") || it.paymentId.startsWith("SIM-PAY-") }
+            .distinctBy { it.paymentId.ifBlank { it.id } }
     }
 }

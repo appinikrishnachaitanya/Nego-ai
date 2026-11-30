@@ -27,13 +27,6 @@ import com.nego.ai.ui.theme.NegoTextPrimary
 import com.nego.ai.ui.theme.NegoTextSecondary
 import com.nego.ai.ui.theme.NegoViolet
 
-/**
- * The one piece of UI that makes the "on-device" half of the demo real.
- * Without tapping this, Gemini Nano is never downloaded and every agent
- * call lands in the cloud lane — silently, correctly (PREFER_ON_DEVICE
- * falls back), but with no on-device badge to show a judge. This card
- * exists so that fallback is a choice you can see, not a surprise.
- */
 @Composable
 fun OnDeviceCard(viewModel: OnDeviceViewModel = viewModel()) {
     val state by viewModel.state.collectAsState()
@@ -44,21 +37,20 @@ fun OnDeviceCard(viewModel: OnDeviceViewModel = viewModel()) {
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("On-device Gemini Nano", style = MaterialTheme.typography.titleLarge, color = NegoTextPrimary)
+            Text("On-device Gemini Nano 4", style = MaterialTheme.typography.titleLarge, color = NegoTextPrimary)
 
             when (val s = state) {
                 is OnDeviceReadiness.State.Unknown -> Text("Checking…", color = NegoTextSecondary)
 
                 is OnDeviceReadiness.State.Available -> Text(
-                    "✓ Ready — every agent call below will try this phone first.",
+                    "Ready. Firebase prefers the on-device model.",
                     color = NegoMint,
                     style = MaterialTheme.typography.bodyMedium,
                 )
 
                 is OnDeviceReadiness.State.Downloadable -> {
                     Text(
-                        "Not downloaded yet. Every call will still work — it'll just always " +
-                            "land in the cloud lane until you tap below.",
+                        "Download Nano 4 to enable local inference. Firebase can use cloud fallback while it’s unavailable.",
                         color = NegoTextSecondary,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -73,9 +65,7 @@ fun OnDeviceCard(viewModel: OnDeviceViewModel = viewModel()) {
                 }
 
                 is OnDeviceReadiness.State.Unavailable -> Text(
-                    "Not supported on this device (needs AICore, e.g. Pixel 9+/Galaxy S25+). " +
-                        "Every call below will land in the cloud lane — still real, still logged, " +
-                        "just not this half of the demo.",
+                    "Nano 4 is unavailable on this device. Firebase can use cloud fallback when you’re online.",
                     color = NegoTextSecondary,
                     style = MaterialTheme.typography.bodyMedium,
                 )

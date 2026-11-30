@@ -21,22 +21,28 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import com.nego.ai.ui.components.ShopTopBar
+import com.nego.ai.ui.components.ShopHero
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.nego.ai.ui.components.AgentLaneBadge
+import com.nego.ai.ai.NegoAgents
+import com.nego.ai.ui.components.AiExplanationCard
 import com.nego.ai.ui.theme.NegoGold
 import com.nego.ai.ui.theme.NegoGoldDim
 import com.nego.ai.ui.theme.NegoRose
@@ -60,12 +66,7 @@ fun OrdersScreen(onBack: () -> Unit, viewModel: OrdersViewModel = viewModel()) {
     val state by viewModel.state.collectAsState()
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("My orders", color = NegoTextPrimary, fontWeight = FontWeight.Bold) },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back", color = NegoViolet) } },
-            )
-        },
+        topBar = { ShopTopBar("Orders", onBack) },
     ) { padding ->
         when {
             state.loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
@@ -75,10 +76,10 @@ fun OrdersScreen(onBack: () -> Unit, viewModel: OrdersViewModel = viewModel()) {
                 Text("Couldn't load your orders: ${state.error}", color = NegoRose)
                 Button(onClick = viewModel::load, modifier = Modifier.padding(top = 12.dp)) { Text("Try again") }
             }
-            state.orders.isEmpty() -> Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+            state.orders.isEmpty() -> Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("No orders yet", color = NegoTextPrimary, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Negotiate a deal and complete checkout — it'll show up here.",
+                    "Completed orders will appear here.",
                     color = NegoTextSecondary,
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -88,43 +89,62 @@ fun OrdersScreen(onBack: () -> Unit, viewModel: OrdersViewModel = viewModel()) {
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                state.insight?.let { insight ->
-                    item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = NegoGoldDim),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                            shape = RoundedCornerShape(16.dp),
+                item {
+                    val count = state.orders.size
+                    ShopHero("Purchase history", "$count ${if (count == 1) "order" else "orders"}", Icons.Filled.Receipt)
+                }
+                item {
+                    key(state.orders) {
+                        val savings = state.orders.sumOf { it.savedCents }
+                        AiExplanationCard(
+                            title = "Order insights",
+                            detail = "${formatCentsCart(savings)} in recorded savings.",
+                            action = "Generate insights",
+                            fallbackDisclosure = "your order counts and combined savings",
                         ) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                AgentLaneBadge(insight.lane)
-                                Text(insight.text, color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
-                            }
+                            NegoAgents.orderInsights(state.orders.size, savings)
                         }
                     }
                 }
                 items(state.orders, key = { it.id }) { order ->
-                    Card(colors = CardDefaults.cardColors(containerColor = NegoSurface), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(16.dp)) {
-                        Row(Modifier.padding(14.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier.size(40.dp).background(NegoGoldDim, CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Filled.Receipt, contentDescription = null, tint = NegoGold, modifier = Modifier.size(20.dp))
-                            }
-                            Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                                Text(order.productName, color = NegoTextPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.getDefault()).format(Date(order.timestampMs)),
-                                    color = NegoTextMuted,
-                                    style = MaterialTheme.typography.labelSmall,
+                    var expanded by remember(order.id) { mutableStateOf(false) }
+                    Card(colors = CardDefaults.cardColors(containerColor = NegoSurface), elevation = CardDefaults.cardElevation(defaultElevation = 0.dp), shape = RoundedCornerShape(16.dp)) {
+                        Column {
+                            Row(Modifier.padding(14.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier.size(40.dp).background(NegoGoldDim, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Filled.Receipt, contentDescription = null, tint = NegoGold, modifier = Modifier.size(20.dp))
+                                }
+                                Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                                    Text(order.productName, color = NegoTextPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.getDefault()).format(Date(order.timestampMs)),
+                                        color = NegoTextMuted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                                if (order.savedCents > 0) Text(
+                                    "Saved ${formatCentsCart(order.savedCents)}",
+                                    color = NegoGold,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
-                            Text(
-                                "Saved $${order.savedCents / 100}",
-                                color = NegoGold,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
+                            if (expanded) {
+                                Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp)) {
+                                    AiExplanationCard(
+                                        title = "Order details",
+                                        detail = order.paymentLabel,
+                                        action = "Explain order",
+                                        fallbackDisclosure = "this order’s item name, payment status, and recorded savings",
+                                    ) { NegoAgents.explainOrder(order) }
+                                }
+                            }
+                            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                Text(if (expanded) "Hide details" else "Order details")
+                            }
                         }
                     }
                 }

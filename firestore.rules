@@ -1,4 +1,7 @@
 rules_version = '2';
+// liveDeals/{code}: 32 hex characters. Shared item, offered price, offer author,
+// revision and agreement status. Buyer identity and creation time are immutable.
+// A seller can claim an unused invite once. Neither private limit is stored.
 service cloud.firestore {
  match /databases/{database}/documents {
 
@@ -51,6 +54,273 @@ service cloud.firestore {
     && request.resource.data.savedCents is int
     && request.resource.data.timestampMs is int;
    allow update, delete: if false;
+  }
+
+  function sellerRequestPath(code) {
+   return /databases/$(database)/documents/sellerRequests/$(code);
+  }
+
+  function liveDealPath(code) {
+   return /databases/$(database)/documents/liveDeals/$(code);
+  }
+
+  function approvedSeller() {
+   return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous'
+    && get(/databases/$(database)/documents/sellerAccounts/$(request.auth.uid)).data.enabled == true;
+  }
+
+  match /sellerAccounts/{uid} {
+   allow get: if request.auth != null && request.auth.uid == uid
+    && request.auth.token.firebase.sign_in_provider != 'anonymous';
+  }
+
+  function marketListingPath(id) {
+   return /databases/$(database)/documents/marketListings/$(id);
+  }
+
+  match /marketSellerSettings/{uid} {
+   allow get: if approvedSeller() && request.auth.uid == uid;
+   allow create, update: if approvedSeller() && request.auth.uid == uid
+    && request.resource.data.keys().hasOnly(['name', 'notifications', 'autoAccept'])
+    && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 80
+    && request.resource.data.notifications is bool && request.resource.data.autoAccept is bool;
+  }
+
+  match /marketPushTokens/{uid}/devices/{installation} {
+   allow create, update: if approvedSeller() && request.auth.uid == uid
+    && request.resource.data.keys().hasOnly(['token'])
+    && request.resource.data.token is string && request.resource.data.token.size() > 0
+    && request.resource.data.token.size() <= 4096;
+   allow delete: if request.auth != null && request.auth.uid == uid;
+  }
+
+  match /marketListings/{id} {
+   function validListing(listing) {
+    return listing.keys().hasOnly(['sellerUid', 'sellerName', 'name', 'priceCents', 'stock', 'active', 'lastReservationId'])
+     && listing.sellerUid == request.auth.uid
+     && listing.sellerName is string && listing.sellerName.size() > 0 && listing.sellerName.size() <= 80
+     && listing.name is string && listing.name.size() > 0 && listing.name.size() <= 80
+     && listing.priceCents is int && listing.priceCents >= 1 && listing.priceCents <= 10000000
+     && listing.stock is int && listing.stock >= 0 && listing.stock <= 9999 && listing.active is bool
+     && (!('lastReservationId' in listing)
+         || (listing.lastReservationId is string && listing.lastReservationId.matches('^[A-Za-z0-9]{20}$')));
+   }
+   allow get, list: if request.auth != null
+    && (resource.data.active == true || resource.data.sellerUid == request.auth.uid);
+   allow create: if approvedSeller() && validListing(request.resource.data);
+   allow update: if approvedSeller() && resource.data.sellerUid == request.auth.uid
+    && validListing(request.resource.data);
+  }
+
+  match /marketOffers/{id} {
+   function validOpening(offer) {
+    let listing = get(marketListingPath(offer.listingId)).data;
+    let seller = get(/databases/$(database)/documents/sellerAccounts/$(listing.sellerUid)).data;
+    return offer.keys().hasOnly(['listingId', 'buyerUid', 'sellerUid', 'sellerName', 'name',
+         'quantity', 'unitCents', 'status', 'createdAt'])
+     && offer.listingId is string && offer.listingId.matches('^[A-Za-z0-9]{20}$')
+     && seller.enabled == true && listing.active == true
+     && offer.buyerUid == request.auth.uid && offer.buyerUid != listing.sellerUid
+     && offer.sellerUid == listing.sellerUid && offer.name == listing.name && offer.sellerName == listing.sellerName
+     && offer.quantity is int && offer.quantity >= 1 && offer.quantity <= 99 && offer.quantity <= listing.stock
+     && offer.unitCents is int && offer.unitCents >= 1 && offer.unitCents <= 10000000
+     && offer.status == 'pending' && offer.createdAt == request.time;
+   }
+   function validAcceptance(offer, offerId) {
+    let before = get(marketListingPath(offer.listingId)).data;
+    let after = getAfter(marketListingPath(offer.listingId)).data;
+    return before.active && before.sellerUid == offer.sellerUid && before.name == offer.name
+     && before.stock >= offer.quantity && after.stock == before.stock - offer.quantity
+     && after.lastReservationId == offerId
+     && after.diff(before).affectedKeys().hasOnly(['stock', 'lastReservationId']);
+   }
+   allow get, list: if request.auth != null
+    && (request.auth.uid == resource.data.buyerUid || request.auth.uid == resource.data.sellerUid);
+   allow create: if request.auth != null && validOpening(request.resource.data);
+   allow update: if approvedSeller() && request.auth.uid == resource.data.sellerUid
+    && resource.data.status == 'pending'
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+    && (request.resource.data.status == 'declined'
+        || (request.resource.data.status == 'accepted' && validAcceptance(resource.data, id)));
+  }
+
+  function directOpeningMatches(deal, listing) {
+   return deal.get('directRequest', false) == true && deal.sellerUid == ''
+    && deal.revision == 0 && !deal.accepted && deal.offeredBy == 'BUYER'
+    && deal.buyerUid == listing.buyerUid && deal.item == listing.item
+    && deal.offerCents == listing.openingCents && deal.createdAt == listing.createdAt
+    && listing.open == true;
+  }
+
+  function directSellerOffer(prior, next) {
+   return prior.get('directRequest', false) == true
+    && prior.sellerUid == '' && prior.revision == 0 && !prior.accepted
+    && prior.buyerUid != request.auth.uid && next.sellerUid == request.auth.uid
+    && next.offeredBy == 'SELLER' && next.revision == 1
+    && next.diff(prior).affectedKeys().hasOnly(['sellerUid', 'offerCents', 'offeredBy', 'revision']);
+  }
+
+  function activeSellerRequest(listing) {
+   return listing.open == true && listing.createdAt > request.time - duration.value(1, 'd');
+  }
+
+  match /sellerRequests/{code} {
+   allow get: if approvedSeller() && activeSellerRequest(resource.data);
+   allow list: if approvedSeller() && request.query.limit <= 30
+    && activeSellerRequest(resource.data);
+   allow create: if request.auth != null && code.matches('^[0-9a-f]{32}$')
+    && request.resource.data.keys().hasOnly(['buyerUid', 'item', 'openingCents', 'createdAt', 'open'])
+    && request.resource.data.buyerUid == request.auth.uid
+    && request.resource.data.createdAt == request.time
+    && !exists(liveDealPath(code))
+    && directOpeningMatches(getAfter(liveDealPath(code)).data, request.resource.data);
+   allow update: if approvedSeller() && activeSellerRequest(resource.data)
+    && request.resource.data.open == false
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open'])
+    && directSellerOffer(get(liveDealPath(code)).data, getAfter(liveDealPath(code)).data);
+  }
+
+  match /liveDeals/{code} {
+   function validDeal(deal) {
+    return deal.keys().hasOnly(['buyerUid', 'sellerUid', 'item', 'offerCents', 'offeredBy',
+                                'revision', 'accepted', 'createdAt', 'directRequest'])
+     && deal.get('directRequest', false) is bool
+     && deal.buyerUid is string && deal.buyerUid.size() > 0 && deal.buyerUid.size() <= 128
+     && deal.sellerUid is string && deal.sellerUid.size() <= 128 && deal.sellerUid != deal.buyerUid
+     && deal.item is string && deal.item.size() >= 1 && deal.item.size() <= 80
+     && deal.offerCents is int && deal.offerCents >= 1 && deal.offerCents <= 10000000
+     && deal.offeredBy in ['BUYER', 'SELLER']
+     && deal.revision is int && deal.revision >= 0 && deal.revision <= 10000
+     && deal.accepted is bool && deal.createdAt is timestamp;
+   }
+
+   function inviteIsOpen() {
+    return resource.data.sellerUid == '' && !resource.data.accepted
+     && !resource.data.get('directRequest', false)
+     && request.time < resource.data.createdAt + duration.value(1, 'd');
+   }
+
+   function claimSeller() {
+    return inviteIsOpen() && request.auth.uid != resource.data.buyerUid
+     && request.resource.data.sellerUid == request.auth.uid
+     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sellerUid']);
+   }
+
+   function offerOnSellerRequest() {
+    let path = sellerRequestPath(code);
+    return approvedSeller() && directSellerOffer(resource.data, request.resource.data)
+     && activeSellerRequest(get(path).data)
+     && getAfter(path).data.open == false;
+   }
+
+   function respondToOffer() {
+    let next = request.resource.data;
+    let prior = resource.data;
+    let responder = prior.offeredBy == 'BUYER' ? 'SELLER' : 'BUYER';
+    return prior.sellerUid != '' && !prior.accepted
+     && (!exists(matchPath()) || get(matchPath()).data.result in [-3, -1])
+     && request.auth.uid == (responder == 'BUYER' ? prior.buyerUid : prior.sellerUid)
+     && next.revision == prior.revision + 1
+     && (
+      (next.accepted && next.diff(prior).affectedKeys().hasOnly(['accepted', 'revision']))
+      || (!next.accepted && next.offeredBy == responder
+       && next.diff(prior).affectedKeys().hasOnly(['offerCents', 'offeredBy', 'revision']))
+     );
+   }
+
+   // A valid code grants a direct, time-limited preview until a seller joins.
+   // Joined deals are readable only by their two participants.
+   allow get: if request.auth != null
+    && (request.auth.uid in [resource.data.buyerUid, resource.data.sellerUid] || inviteIsOpen());
+   allow create: if request.auth != null && code.matches('^[0-9a-f]{32}$')
+    && validDeal(request.resource.data)
+    && request.resource.data.buyerUid == request.auth.uid
+    && request.resource.data.sellerUid == ''
+    && request.resource.data.revision == 0 && !request.resource.data.accepted
+    && request.resource.data.offeredBy == 'BUYER' && request.resource.data.createdAt == request.time
+    && (!request.resource.data.get('directRequest', false)
+        || (!exists(sellerRequestPath(code))
+            && directOpeningMatches(request.resource.data, getAfter(sellerRequestPath(code)).data)));
+   allow update: if request.auth != null && validDeal(request.resource.data)
+    && (claimSeller() || offerOnSellerRequest() || respondToOffer());
+
+   function dealPath() {
+    return /databases/$(database)/documents/liveDeals/$(code);
+   }
+   function matchPath() {
+    return /databases/$(database)/documents/liveDeals/$(code)/dealMatch/round;
+   }
+   function votePath(role) {
+    return /databases/$(database)/documents/liveDeals/$(code)/matchVotes/$(role);
+   }
+   function matchParticipant() {
+    let deal = get(dealPath()).data;
+    return request.auth != null && deal.sellerUid != ''
+     && request.auth.uid in [deal.buyerUid, deal.sellerUid];
+   }
+   function isBuyer() {
+    return request.auth.uid == get(dealPath()).data.buyerUid;
+   }
+   function validOption(option) {
+    return option is map && option.keys().hasOnly(['priceCents', 'terms'])
+     && option.priceCents is int && option.priceCents >= 1 && option.priceCents <= 10000000
+     && option.terms is string && option.terms.size() >= 1 && option.terms.size() <= 100;
+   }
+   function matchedOption() {
+    let buyer = get(votePath('BUYER')).data.options;
+    let seller = get(votePath('SELLER')).data.options;
+    return 0 in buyer && 0 in seller ? 0 : (1 in buyer && 1 in seller ? 1 : -1);
+   }
+
+   match /dealMatch/round {
+    allow get: if matchParticipant();
+    allow create: if matchParticipant() && !getAfter(dealPath()).data.accepted
+     && request.resource.data.keys().hasOnly(['revision', 'first', 'second', 'result',
+          'buyerVoted', 'sellerVoted', 'buyerConfirmed', 'sellerConfirmed'])
+     && request.resource.data.revision == getAfter(dealPath()).data.revision
+     && validOption(request.resource.data.first) && validOption(request.resource.data.second)
+     && request.resource.data.first.terms != request.resource.data.second.terms
+     && request.resource.data.result == -2
+     && request.resource.data.buyerVoted == false && request.resource.data.sellerVoted == false
+     && request.resource.data.buyerConfirmed == false && request.resource.data.sellerConfirmed == false;
+
+    function validMatchUpdate() {
+     let prior = resource.data;
+     let next = request.resource.data;
+     let changed = next.diff(prior).affectedKeys();
+     let role = isBuyer() ? 'BUYER' : 'SELLER';
+     let voteField = isBuyer() ? 'buyerVoted' : 'sellerVoted';
+     let confirmField = isBuyer() ? 'buyerConfirmed' : 'sellerConfirmed';
+     return (
+      prior.result == -2 && changed.hasOnly([voteField]) && !prior[voteField]
+       && next[voteField] == true && existsAfter(votePath(role))
+     ) || (
+      prior.result == -2 && changed.hasOnly(['result'])
+       && prior.buyerVoted && prior.sellerVoted && next.result == matchedOption()
+     ) || (
+      prior.result in [0, 1] && changed.hasOnly([confirmField])
+       && !prior[confirmField] && next[confirmField] == true
+     ) || (
+      changed.hasOnly(['result']) && prior.result in [-2, 0, 1]
+       && !(prior.buyerConfirmed && prior.sellerConfirmed) && next.result == -3
+     );
+    }
+
+    allow update: if matchParticipant() && validMatchUpdate();
+   }
+
+   match /matchVotes/{role} {
+    function ownsVote() {
+     return matchParticipant() && role == (isBuyer() ? 'BUYER' : 'SELLER');
+    }
+    allow get: if ownsVote();
+    allow create: if ownsVote() && get(matchPath()).data.result == -2
+     && (role == 'BUYER' ? getAfter(matchPath()).data.buyerVoted : getAfter(matchPath()).data.sellerVoted)
+     && request.resource.data.keys().hasOnly(['options'])
+     && request.resource.data.options is list
+     && request.resource.data.options.hasOnly([0, 1])
+     && request.resource.data.options.size() == request.resource.data.options.toSet().size();
+   }
   }
 
   // Deny everything else

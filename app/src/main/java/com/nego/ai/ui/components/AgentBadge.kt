@@ -19,10 +19,11 @@ import com.nego.ai.ui.theme.NegoAzure
 import com.nego.ai.ui.theme.NegoAzureDim
 import com.nego.ai.ui.theme.NegoMint
 import com.nego.ai.ui.theme.NegoMintDim
+import com.nego.ai.ui.theme.NegoTextMuted
 import com.nego.ai.ui.theme.NegoRose
 
 /**
- * The single most important visual in the demo: proof, not a claim, of
+ * The single most important inference indicator: proof, not a claim, of
  * where a given AI response actually ran — read from
  * [com.google.firebase.ai.type.GenerateContentResponse.inferenceSource].
  */
@@ -32,6 +33,7 @@ fun AgentLaneBadge(lane: Lane, modifier: Modifier = Modifier) {
         val (bg, fg, label, icon) = when (current) {
             Lane.ON_DEVICE -> Quad(NegoMintDim, NegoMint, "ON-DEVICE", "⚡")
             Lane.CLOUD -> Quad(NegoAzureDim, NegoAzure, "CLOUD", "☁")
+            Lane.UNKNOWN -> Quad(NegoTextMuted.copy(alpha = 0.16f), NegoTextMuted, "SOURCE UNKNOWN", "?")
             Lane.UNAVAILABLE -> Quad(NegoRose.copy(alpha = 0.18f), NegoRose, "UNAVAILABLE", "⚠")
         }
         Row(

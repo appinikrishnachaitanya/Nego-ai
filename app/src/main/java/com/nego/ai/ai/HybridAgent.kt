@@ -4,6 +4,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.InferenceMode
 import com.google.firebase.ai.OnDeviceConfig
+import com.google.firebase.ai.OnDeviceModelOption
 // `Firebase.ai(...)` is a Kotlin extension function from the firebase-ai artifact.
 // Package verified against the Android get-started guide's code sample; if this
 // import shows unresolved in the IDE, let it auto-import `Firebase.ai` instead —
@@ -17,8 +18,8 @@ import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.content
 import android.graphics.Bitmap
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.CancellationException
+import android.os.SystemClock
 
 /** Result of one Firebase AI Logic call, with the real lane it ran on. */
 data class AgentOutcome(
@@ -26,15 +27,6 @@ data class AgentOutcome(
     val lane: Lane,
     val durationMs: Long,
 )
-
-/**
- * Demo/judge-facing override of which lane the *next* calls are forced onto,
- * via [InferenceMode.ONLY_ON_DEVICE] / [InferenceMode.ONLY_IN_CLOUD] — so the
- * same prompt can be shown running on both lanes back to back, proving hybrid
- * inference rather than asserting it. The real app flow always uses [AUTO]
- * ([InferenceMode.PREFER_ON_DEVICE]).
- */
-enum class ForcedLane { AUTO, ON_DEVICE, CLOUD }
 
 /**
  * The single front door for every AI call this app makes, so the hackathon's
@@ -75,42 +67,15 @@ object HybridAgent {
         Firebase.ai(backend = GenerativeBackend.agentPlatform("global"))
             .generativeModel(
                 modelName = CLOUD_FALLBACK_MODEL,
-                onDeviceConfig = OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE),
+                onDeviceConfig = OnDeviceConfig(
+                    mode = InferenceMode.PREFER_ON_DEVICE,
+                    modelOption = OnDeviceModelOption.PREVIEW,
+                ),
             )
     }
 
-    /** Forces the next calls onto one lane with [InferenceMode.ONLY_ON_DEVICE] / [InferenceMode.ONLY_IN_CLOUD]. */
-    private val onlyOnDeviceModel: GenerativeModel by lazy {
-        Firebase.ai(backend = GenerativeBackend.agentPlatform("global"))
-            .generativeModel(
-                modelName = CLOUD_FALLBACK_MODEL,
-                onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_ON_DEVICE),
-            )
-    }
-    private val onlyCloudModel: GenerativeModel by lazy {
-        Firebase.ai(backend = GenerativeBackend.agentPlatform("global"))
-            .generativeModel(
-                modelName = CLOUD_FALLBACK_MODEL,
-                onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_IN_CLOUD),
-            )
-    }
-
-    /** Lets the UI show Nano download/availability state and trigger the download on a tap. */
+    /** Readiness of the same local model used for generation. */
     val onDeviceReadiness: OnDeviceReadiness by lazy { OnDeviceReadiness(model) }
-
-    private val _forcedLane = MutableStateFlow(ForcedLane.AUTO)
-    val forcedLane: StateFlow<ForcedLane> = _forcedLane
-
-    /** Judge-facing control, exposed from the Routing Inspector — never used by the real negotiation flow. */
-    fun setForcedLane(lane: ForcedLane) {
-        _forcedLane.value = lane
-    }
-
-    private fun activeModel(): GenerativeModel = when (_forcedLane.value) {
-        ForcedLane.AUTO -> model
-        ForcedLane.ON_DEVICE -> onlyOnDeviceModel
-        ForcedLane.CLOUD -> onlyCloudModel
-    }
 
     /**
      * @param agent human-readable name of the calling agent, e.g. "Buyer Agent" — shown in the Routing Inspector.
@@ -123,7 +88,7 @@ object HybridAgent {
         task: String,
         prompt: String,
         withheld: List<String> = emptyList(),
-    ): Result<AgentOutcome> = runGenerating(agent, task, withheld) { activeModel().generateContent(prompt) }
+    ): Result<AgentOutcome> = runGenerating(agent, task, withheld) { model.generateContent(prompt) }
 
     /**
      * Same front door, multimodal: lets an agent reason over a photo (e.g. a
@@ -139,7 +104,7 @@ object HybridAgent {
         prompt: String,
         withheld: List<String> = emptyList(),
     ): Result<AgentOutcome> = runGenerating(agent, task, withheld) {
-        activeModel().generateContent(content { image(image); text(prompt) })
+        model.generateContent(content { image(image); text(prompt) })
     }
 
     private suspend fun runGenerating(
@@ -148,15 +113,15 @@ object HybridAgent {
         withheld: List<String>,
         call: suspend () -> GenerateContentResponse,
     ): Result<AgentOutcome> {
-        val startedAt = System.currentTimeMillis()
+        val startedAt = SystemClock.elapsedRealtime()
         return runCatching {
             val response = call()
-            val durationMs = System.currentTimeMillis() - startedAt
+            val durationMs = SystemClock.elapsedRealtime() - startedAt
 
             val lane = when (response.inferenceSource) {
                 InferenceSource.ON_DEVICE -> Lane.ON_DEVICE
                 InferenceSource.IN_CLOUD -> Lane.CLOUD
-                else -> Lane.CLOUD
+                else -> Lane.UNKNOWN
             }
             val text = response.text.orEmpty().trim()
 
@@ -165,7 +130,7 @@ object HybridAgent {
                     agent = agent,
                     task = task,
                     lane = lane,
-                    modelName = CLOUD_FALLBACK_MODEL,
+                    modelName = CLOUD_FALLBACK_MODEL.takeIf { lane == Lane.CLOUD },
                     withheld = withheld,
                     durationMs = durationMs,
                     outputPreview = text.take(180),
@@ -174,6 +139,7 @@ object HybridAgent {
 
             AgentOutcome(text = text, lane = lane, durationMs = durationMs)
         }.onFailure { error ->
+            if (error is CancellationException) throw error
             // A failed call is still logged — honestly, as UNAVAILABLE — rather
             // than silently falling back and letting the UI mislabel a canned
             // string as a successful on-device or cloud response.
@@ -182,10 +148,10 @@ object HybridAgent {
                     agent = agent,
                     task = task,
                     lane = Lane.UNAVAILABLE,
-                    modelName = CLOUD_FALLBACK_MODEL,
+                    modelName = null,
                     withheld = withheld,
-                    durationMs = System.currentTimeMillis() - startedAt,
-                    outputPreview = "Call failed: ${error.message?.take(160)}",
+                    durationMs = SystemClock.elapsedRealtime() - startedAt,
+                    outputPreview = "Inference failed (${error.javaClass.simpleName}).",
                 ),
             )
         }

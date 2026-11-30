@@ -7,6 +7,14 @@
         { "fieldPath": "buyerUid", "order": "ASCENDING" },
         { "fieldPath": "timestampMs", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "sellerRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "open", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

@@ -8,21 +8,22 @@ import com.nego.ai.ai.DiscoveryResult
 import com.nego.ai.ai.Lane
 import com.nego.ai.ai.NegoAgents
 import com.nego.ai.ai.PriceTagReading
-import com.nego.ai.data.BackendClient
 import com.nego.ai.data.ConnectivityStatus
+import com.nego.ai.data.ProductCatalog
 import com.nego.ai.data.SelectedProduct
 import com.nego.ai.data.model.CatalogProduct
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class CatalogUiState(
-    val loading: Boolean = true,
     val error: String? = null,
     val products: List<CatalogProduct> = emptyList(),
     val query: String = "",
     val searching: Boolean = false,
+    val searched: Boolean = false,
     val discoveryResult: DiscoveryResult? = null,
     val compareSelection: Set<String> = emptySet(),
     val comparing: Boolean = false,
@@ -34,21 +35,12 @@ data class CatalogUiState(
     val scanResult: PriceTagReading? = null,
 )
 
-/**
- * The shopping layer that was missing before: real products from the
- * already-deployed backend's catalog, with two Firebase AI Logic-powered
- * features that are deliberately *not* the negotiation agents — there is no
- * secret anywhere in "what should I buy," so this is where the AI is
- * trusted to reason freely (see [NegoAgents.discoverProducts] and
- * [NegoAgents.compareProducts]).
- */
 class CatalogViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _state = MutableStateFlow(CatalogUiState())
     val state: StateFlow<CatalogUiState> = _state
 
     init {
-        loadCatalog()
         viewModelScope.launch {
             ConnectivityStatus.observe(getApplication()).collect { online ->
                 _state.update { it.copy(online = online) }
@@ -56,33 +48,46 @@ class CatalogViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun loadCatalog() {
-        _state.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch {
-            runCatching { BackendClient.api.getCatalog() }
-                .onSuccess { products -> _state.update { it.copy(loading = false, products = products) } }
-                .onFailure { e ->
-                    _state.update { it.copy(loading = false, error = e.message ?: "Couldn't load the catalog") }
-                }
-        }
-    }
-
-    fun setQuery(query: String) = _state.update { it.copy(query = query) }
+    fun setQuery(query: String) = _state.update { it.copy(query = query.take(500)) }
 
     fun search() {
-        val query = _state.value.query
-        if (query.isBlank()) {
-            _state.update { it.copy(discoveryResult = null) }
-            return
-        }
-        _state.update { it.copy(searching = true) }
+        val query = _state.value.query.trim()
+        if (query.isBlank() || _state.value.searching) return
+        _state.update { it.copy(searching = true, searched = true, error = null, discoveryResult = null) }
         viewModelScope.launch {
-            val result = NegoAgents.discoverProducts(query, _state.value.products)
-            _state.update { it.copy(searching = false, discoveryResult = result) }
+            try {
+                val products = ProductCatalog.search(query)
+                val result = products.takeIf { it.isNotEmpty() }?.let { NegoAgents.discoverProducts(query, it) }
+                val ids = products.map { it.id }.toSet()
+                _state.update {
+                    it.copy(
+                        searching = false,
+                        products = products,
+                        discoveryResult = result,
+                        compareSelection = it.compareSelection.intersect(ids),
+                        comparisonText = null,
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _state.update {
+                    it.copy(
+                        searching = false,
+                        products = emptyList(),
+                        compareSelection = emptySet(),
+                        comparisonText = null,
+                        error = "Live product search is unavailable. Try again, or post a request for the item.",
+                    )
+                }
+            }
         }
     }
 
-    fun clearSearch() = _state.update { it.copy(query = "", discoveryResult = null) }
+    fun clearSearch() = _state.update {
+        it.copy(query = "", searched = false, products = emptyList(), discoveryResult = null,
+            compareSelection = emptySet(), comparisonText = null, error = null)
+    }
 
     fun toggleCompare(productId: String) = _state.update { s ->
         val selection = s.compareSelection.toMutableSet()
@@ -110,17 +115,7 @@ class CatalogViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun selectProduct(product: CatalogProduct) {
-        SelectedProduct.name = product.name
-        SelectedProduct.listPriceCents = product.price
-    }
-
-    /**
-     * Scans a physical price tag — the one feature that lets a shopper
-     * negotiate on something no catalog ever listed. On success, carries the
-     * read price straight into the Negotiation screen, same as picking a
-     * catalog item.
-     */
+    /** Carries a scanned price tag into a private Live Deal. */
     fun scanPriceTag(bitmap: Bitmap, onReady: () -> Unit) {
         _state.update { it.copy(scanningTag = true, scanResult = null) }
         viewModelScope.launch {

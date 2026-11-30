@@ -12,7 +12,7 @@ import java.util.UUID
  * is a local fallback string, never an AI response — the Routing Inspector
  * must show this honestly rather than mislabel it as a successful lane.
  */
-enum class Lane { ON_DEVICE, CLOUD, UNAVAILABLE }
+enum class Lane { ON_DEVICE, CLOUD, UNKNOWN, UNAVAILABLE }
 
 /**
  * One entry in the Routing Inspector: a judge-facing, truthful record of every
@@ -24,7 +24,7 @@ data class RoutingEntry(
     val agent: String,
     val task: String,
     val lane: Lane,
-    val modelName: String,
+    val modelName: String?,
     val withheld: List<String>,
     val durationMs: Long,
     val timestampMs: Long = System.currentTimeMillis(),

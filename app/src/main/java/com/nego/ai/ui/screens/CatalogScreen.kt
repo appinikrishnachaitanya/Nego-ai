@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,10 +20,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Chair
 import androidx.compose.material.icons.filled.Close
@@ -31,18 +34,22 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,8 +85,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nego.ai.data.Cart
+import com.nego.ai.data.NegoAuth
 import com.nego.ai.data.model.CatalogProduct
 import com.nego.ai.ui.components.AgentLaneBadge
+import com.nego.ai.ui.components.ShopHero
 import com.nego.ai.ui.components.BuyerAvatar
 import com.nego.ai.ui.components.OfflineBanner
 import com.nego.ai.ui.theme.NegoBorder
@@ -106,14 +116,19 @@ private enum class ShopTab(val label: String, val icon: ImageVector) {
  * ask a Product Discovery Agent to find something in plain language, pick
  * up to three items for the Comparison Agent, then tap one to carry its
  * real listed price into the Negotiation screen — replacing what used to
- * be a hardcoded demo product. Three bottom-nav destinations (Shop / Scan /
+ * be a preselected product. Three bottom-nav destinations (Shop / Scan /
  * Compare), not FABs bolted onto one screen — each is its own real place.
  */
 @Composable
 fun CatalogScreen(
     onProductChosen: () -> Unit,
+    onRequestSellerOffers: (String) -> Unit,
+    onSignedOut: () -> Unit,
+    onOpenMarketplace: () -> Unit,
     onOpenRoutingInspector: () -> Unit,
     onOpenOrders: () -> Unit,
+    onOpenCart: () -> Unit,
+    onOpenLiveDeal: () -> Unit,
     viewModel: CatalogViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -179,6 +194,29 @@ fun CatalogScreen(
                         unselectedIconColor = NegoTextPrimary,
                     ),
                     onClick = { scope.launch { drawerState.close() } },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                )
+                NavigationDrawerItem(
+                    label = { Text("Live deals") },
+                    icon = { Icon(Icons.Filled.Storefront, contentDescription = null) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        onOpenLiveDeal()
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                )
+                NavigationDrawerItem(
+                    label = { Text("Sign out") },
+                    icon = { Icon(Icons.Filled.Storefront, contentDescription = null) },
+                    selected = false,
+                    onClick = {
+                        scope.launch {
+                            drawerState.close()
+                            NegoAuth.signOut(context)
+                            onSignedOut()
+                        }
+                    },
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                 )
                 NavigationDrawerItem(
@@ -281,7 +319,21 @@ fun CatalogScreen(
                             Icon(Icons.Filled.Menu, contentDescription = "Menu", tint = NegoTextPrimary)
                         }
                     },
-                    actions = { BuyerAvatar() },
+                    actions = {
+                        val itemCount = Cart.itemCount()
+                        IconButton(onClick = onOpenCart) {
+                            BadgedBox(
+                                badge = {
+                                    if (itemCount > 0) {
+                                        Badge(containerColor = NegoGold) { Text("$itemCount") }
+                                    }
+                                },
+                            ) {
+                                Icon(Icons.Filled.ShoppingCart, contentDescription = "Cart", tint = NegoTextPrimary)
+                            }
+                        }
+                        BuyerAvatar(onSignedOut = onSignedOut)
+                    },
                 )
             },
             bottomBar = {
@@ -305,7 +357,7 @@ fun CatalogScreen(
             },
         ) { padding ->
             Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-                Text(
+                if (selectedTab != ShopTab.SHOP) Text(
                     when (selectedTab) {
                         ShopTab.SHOP -> "Shop"
                         ShopTab.SCAN -> "Scan a price tag"
@@ -317,7 +369,7 @@ fun CatalogScreen(
                     modifier = Modifier.padding(bottom = 12.dp),
                 )
                 when (selectedTab) {
-                    ShopTab.SHOP -> ShopTabContent(state, viewModel, onProductChosen)
+                    ShopTab.SHOP -> ShopTabContent(state, viewModel, onRequestSellerOffers, onOpenMarketplace)
                     ShopTab.SCAN -> ScanTabContent(state, viewModel, scanLauncher, uploadLauncher)
                     ShopTab.COMPARE -> CompareTabContent(state, viewModel)
                 }
@@ -327,72 +379,94 @@ fun CatalogScreen(
 }
 
 @Composable
-private fun ShopTabContent(state: CatalogUiState, viewModel: CatalogViewModel, onProductChosen: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OfflineBanner(online = state.online)
+private fun ShopTabContent(
+    state: CatalogUiState,
+    viewModel: CatalogViewModel,
+    onRequestSellerOffers: (String) -> Unit,
+    onOpenMarketplace: () -> Unit,
+) {
+    val products = state.products
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(146.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ShopHero("Shop the catalog", "Search live retailer listings or tell sellers what you’re looking for.", Icons.Filled.Storefront)
+                OfflineBanner(online = state.online)
+                Button(onClick = onOpenMarketplace) { Text("Shop from Nego sellers") }
+                OutlinedButton(onClick = { onRequestSellerOffers(state.query.trim()) }) {
+                    Text("Request an item from sellers")
+                }
 
-        Text("What are you looking for?", style = MaterialTheme.typography.titleSmall, color = NegoTextSecondary)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = viewModel::setQuery,
-                modifier = Modifier.weight(1f),
-                placeholder = {
-                    Text(
-                        "Search products...",
-                        color = NegoTextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = viewModel::setQuery,
+                        modifier = Modifier.weight(1f),
+                        placeholder = {
+                            Text(
+                                "Search products...",
+                                color = NegoTextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        shape = RoundedCornerShape(16.dp),
                     )
-                },
-                singleLine = true,
-            )
-            Button(onClick = viewModel::search, enabled = !state.searching) {
-                Text(if (state.searching) "..." else "Search")
-            }
-        }
-
-        state.discoveryResult?.let { result ->
-            Card(colors = CardDefaults.cardColors(containerColor = NegoSurfaceRaised), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(14.dp)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AgentLaneBadge(result.parseLane)
-                        AgentLaneBadge(result.summaryLane)
+                    Button(onClick = viewModel::search, enabled = !state.searching && state.query.isNotBlank()) {
+                        Text(if (state.searching) "..." else "Search")
                     }
-                    Text(result.summary, color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = viewModel::clearSearch) { Text("Clear", color = NegoViolet) }
+                }
+
+                state.discoveryResult?.let { result ->
+                    Card(colors = CardDefaults.cardColors(containerColor = NegoSurfaceRaised), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(14.dp)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AgentLaneBadge(result.parseLane)
+                                AgentLaneBadge(result.summaryLane)
+                            }
+                            Text(result.summary, color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = viewModel::clearSearch) { Text("Clear", color = NegoViolet) }
+                        }
+                    }
                 }
             }
         }
-    }
-
-    when {
-        state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = NegoViolet)
-        }
-        state.error != null -> Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Couldn't load the catalog: ${state.error}", color = NegoRose)
-            Button(onClick = viewModel::loadCatalog) { Text("Try again") }
-        }
-        else -> {
-            val products = state.discoveryResult?.matches?.takeIf { it.isNotEmpty() } ?: state.products
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                itemsIndexed(products, key = { _, p -> p.id }) { index, product ->
+        when {
+            state.searching -> item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+            state.error != null -> item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(state.error, color = NegoRose)
+                    Button(onClick = viewModel::search, enabled = state.query.isNotBlank()) { Text("Try again") }
+                }
+            }
+            state.searched && products.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
+                Text("No in-stock USD listings found.", modifier = Modifier.padding(vertical = 16.dp))
+            }
+            products.isNotEmpty() -> {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        if (state.discoveryResult == null) "Explore products" else "Search results",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                }
+                items(products, key = { it.id }) { product ->
                     ProductCard(
                         product = product,
-                        tileIndex = index,
                         selectedForCompare = product.id in state.compareSelection,
                         onToggleCompare = { viewModel.toggleCompare(product.id) },
-                        onChoose = {
-                            viewModel.selectProduct(product)
-                            onProductChosen()
-                        },
+                        onAddToCart = { Cart.add(product) },
+                        onChoose = { onRequestSellerOffers(product.name) },
                     )
                 }
             }
@@ -519,89 +593,82 @@ private fun categoryIcon(category: String): ImageVector = when (category.lowerca
     else -> Icons.Filled.ShoppingBag
 }
 
-/**
- * A genuinely varied, multi-hue tile per card — deliberately not a single
- * repeated brand color, and deliberately not blue+yellow (that pairing reads
- * as a specific other shopping app's identity, not Nego's).
- */
-private val TileGradients = listOf(
-    Color(0xFF4B3FC2) to Color(0xFF6C5CE7),
-    Color(0xFF0F6E56) to Color(0xFF5DCAA5),
-    Color(0xFF993C1D) to Color(0xFFF0997B),
-    Color(0xFF993556) to Color(0xFFED93B1),
-    Color(0xFF854F0B) to Color(0xFFEF9F27),
-)
-
 @Composable
 private fun ProductCard(
     product: CatalogProduct,
-    tileIndex: Int,
     selectedForCompare: Boolean,
     onToggleCompare: () -> Unit,
+    onAddToCart: () -> Unit,
     onChoose: () -> Unit,
 ) {
-    val (tileStart, tileEnd) = TileGradients[tileIndex % TileGradients.size]
+    var justAdded by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(justAdded) {
+        if (justAdded) {
+            kotlinx.coroutines.delay(1200)
+            justAdded = false
+        }
+    }
     Card(
         colors = CardDefaults.cardColors(containerColor = NegoSurface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onChoose),
+        border = BorderStroke(1.dp, NegoBorder),
+        shape = RoundedCornerShape(22.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(verticalArrangement = Arrangement.SpaceBetween) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(96.dp)
-                    .background(
-                        Brush.linearGradient(listOf(tileStart, tileEnd)),
-                        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                    ),
-                contentAlignment = Alignment.Center,
+        Box(
+            modifier = Modifier.fillMaxWidth().height(128.dp).background(NegoSurfaceRaised)
+                .clickable(onClickLabel = "Request seller offers for ${product.name}", onClick = onChoose),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(categoryIcon(product.category), null, Modifier.size(44.dp), tint = NegoViolet)
+            IconButton(
+                onClick = onToggleCompare,
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
             ) {
-                Icon(
-                    categoryIcon(product.category),
-                    contentDescription = product.category,
-                    tint = Color.White.copy(alpha = 0.9f),
-                    modifier = Modifier.size(40.dp),
-                )
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .background(Color.Black.copy(alpha = 0.3f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    Modifier.size(34.dp).background(
+                        if (selectedForCompare) NegoVioletDeep else NegoSurface,
+                        androidx.compose.foundation.shape.CircleShape,
+                    ),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(product.category.uppercase(), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Icon(
+                        if (selectedForCompare) Icons.Filled.Check else Icons.Filled.CompareArrows,
+                        if (selectedForCompare) "Remove ${product.name} from comparison" else "Compare ${product.name}",
+                        Modifier.size(18.dp),
+                        tint = if (selectedForCompare) Color.White else NegoVioletDeep,
+                    )
                 }
             }
-
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        product.name,
-                        color = NegoTextPrimary,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        product.description,
-                        color = NegoTextSecondary,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+        }
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(product.retailer, color = NegoTextSecondary, style = MaterialTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(product.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(formatCentsCart(product.price), style = MaterialTheme.typography.titleLarge, color = NegoVioletDeep)
+                IconButton(onClick = {
+                    onAddToCart()
+                    justAdded = true
+                }) {
+                    Box(
+                        Modifier.size(36.dp).background(NegoSurfaceRaised, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (justAdded) Icons.Filled.Check else Icons.Filled.ShoppingCart,
+                            if (justAdded) "Added ${product.name} to cart" else "Add ${product.name} to cart",
+                            Modifier.size(18.dp),
+                            tint = NegoVioletDeep,
+                        )
+                    }
                 }
-                Text(
-                    "$${product.price / 100}.${(product.price % 100).toString().padStart(2, '0')}",
-                    color = NegoGold,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                OutlinedButton(onClick = onToggleCompare, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (selectedForCompare) "✓ Comparing" else "Compare", style = MaterialTheme.typography.labelMedium)
-                }
+            }
+            Button(onClick = onChoose, modifier = Modifier.fillMaxWidth()) {
+                Text("Get offers", maxLines = 1)
             }
         }
     }

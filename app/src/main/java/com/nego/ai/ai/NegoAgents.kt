@@ -1,22 +1,5 @@
 package com.nego.ai.ai
 
-/**
- * Domain-level agents for Nego. The rule enforced everywhere in this file:
- *
- *   A private number (a buyer's walk-away limit, a seller's floor price)
- *   is compared with plain Kotlin arithmetic, on this device, and is NEVER
- *   interpolated into a string that gets handed to [HybridAgent.run].
- *
- * The AI is only ever asked to explain or draft text around a decision that
- * plain code already made deterministically. This holds regardless of which
- * lane (on-device Nano or cloud Gemini) a given call lands on, so it does not
- * depend on InferenceMode — every model in this app uses PREFER_ON_DEVICE,
- * and privacy comes from what we choose to put in the prompt, not from where
- * the prompt happens to run.
- */
-
-enum class BuyerDecisionKind { ACCEPT, COUNTER, WALK_AWAY }
-
 data class PriceTagReading(
     val priceCents: Int?,
     val productName: String?,
@@ -30,171 +13,24 @@ data class DiscoveryResult(
     val summaryLane: Lane,
 )
 
-data class BuyerDecision(
-    val kind: BuyerDecisionKind,
-    val offerCents: Int,
-    val explanation: String,
-    val lane: Lane,
-)
-
-data class SellerCounter(
-    val counterPriceCents: Int,
-    val message: String,
-    val lane: Lane,
-)
-
 object NegoAgents {
 
-    /**
-     * Buyer Agent: decides accept / counter / walk-away purely from
-     * [buyerLimitCents] vs [offerCents] in Kotlin — the limit never leaves
-     * this function. The AI only writes a one-line explanation of a decision
-     * that has already been made, using the public offer amount.
-     */
-    suspend fun buyerAgentDecide(
-        offerCents: Int,
-        productName: String,
-        buyerLimitCents: Int,
-        personalizationHint: String? = null,
-    ): BuyerDecision {
-        val kind = when {
-            offerCents <= buyerLimitCents -> BuyerDecisionKind.ACCEPT
-            offerCents <= (buyerLimitCents * 1.15).toInt() -> BuyerDecisionKind.COUNTER
-            else -> BuyerDecisionKind.WALK_AWAY
-        }
-
-        return narrateBuyer(kind, offerCents, productName, personalizationHint)
-    }
-
-    /**
-     * Narration only: [kind] was already decided by plain Kotlin (either in
-     * [buyerAgentDecide] or the Autopilot loop). The model never chooses it.
-     */
-    suspend fun narrateBuyer(
-        kind: BuyerDecisionKind,
-        offerCents: Int,
-        productName: String,
-        personalizationHint: String? = null,
-    ): BuyerDecision {
-        val verb = when (kind) {
-            BuyerDecisionKind.ACCEPT -> "accept"
-            BuyerDecisionKind.COUNTER -> "counter, asking for a little more"
-            BuyerDecisionKind.WALK_AWAY -> "walk away from"
-        }
-
-        // personalizationHint is a human-written sentence derived from this device's
-        // own negotiation history (see NegotiationMemory) — never the limit itself,
-        // never a raw number from past sessions.
-        val personalizationLine = personalizationHint?.let { "\nFor context on this buyer's style: $it" }.orEmpty()
-
-        val prompt = """
-            You are a friendly shopping co-pilot writing ONE short sentence (max 20 words)
-            for a buyer who is about to $verb an offer of ${formatCents(offerCents)}
-            on "$productName". Do not invent numbers. Do not mention any budget or limit.
-            Just explain the decision warmly, like a trusted friend.$personalizationLine
-        """.trimIndent()
-
-        val result = HybridAgent.run(
-            agent = "Buyer Agent",
-            task = "Explain $kind for $productName",
-            prompt = prompt,
-            withheld = listOf("buyerLimitCents"),
-        )
-
-        return BuyerDecision(
-            kind = kind,
-            offerCents = offerCents,
-            explanation = result.getOrNull()?.text ?: fallbackExplanation(kind, productName),
-            lane = result.getOrNull()?.lane ?: Lane.UNAVAILABLE,
-        )
-    }
-
-    /**
-     * Seller Agent: concedes halfway from its current asking price toward the
-     * shopper's bid, never below [floorPriceCents] — computed in Kotlin, so
-     * the floor never leaves this function. Conceding from the ask (rather
-     * than snapping to the floor) matters: a counter that always equals the
-     * floor would leak the secret through behavior even if it never entered
-     * a prompt. The AI only drafts the message around the counter price,
-     * which is intentionally public (it's the offer being made).
-     */
-    suspend fun sellerAgentCounter(
-        demandSummary: String,
-        requestedPriceCents: Int,
-        currentAskCents: Int,
-        floorPriceCents: Int,
-    ): SellerCounter {
-        val counterPriceCents = if (requestedPriceCents >= currentAskCents) {
-            currentAskCents
-        } else {
-            maxOf((requestedPriceCents + currentAskCents) / 2, floorPriceCents)
-        }
-
-        val prompt = """
-            You are a merchant's negotiation assistant. A shopper wants: $demandSummary.
-            You are countering with a firm offer of ${formatCents(counterPriceCents)}.
-            Write ONE short, warm sentence (max 25 words) presenting this counter-offer.
-            Do not invent any other numbers or mention a minimum price.
-        """.trimIndent()
-
-        val result = HybridAgent.run(
-            agent = "Seller Agent",
-            task = "Draft counter-offer message",
-            prompt = prompt,
-            withheld = listOf("floorPriceCents"),
-        )
-
-        return SellerCounter(
-            counterPriceCents = counterPriceCents,
-            message = result.getOrNull()?.text
-                ?: "Here's what I can do: ${formatCents(counterPriceCents)}.",
-            lane = result.getOrNull()?.lane ?: Lane.UNAVAILABLE,
-        )
-    }
-
-    /** On-device-friendly: summarizes public chat/reactions, no secrets involved either way. */
-    suspend fun roomDigest(chatSummary: String, savedItemsSummary: String): Result<AgentOutcome> {
-        val prompt = """
-            Two people are shopping together. Here is what they said: "$chatSummary".
-            Here is what they saved: "$savedItemsSummary".
-            In at most 2 short sentences, summarize what they agree on and what's still undecided.
-        """.trimIndent()
-        return HybridAgent.run(agent = "Room Digest", task = "Summarize shared decision", prompt = prompt)
-    }
-
     /** Heavier generative task — a persuasive negotiation ask, still PREFER_ON_DEVICE first. */
-    suspend fun negotiationWriter(productName: String, targetPriceCents: Int, reason: String): Result<AgentOutcome> {
+    suspend fun negotiationWriter(
+        productName: String,
+        targetPriceCents: Int,
+        reason: String,
+        fromSeller: Boolean = false,
+    ): Result<AgentOutcome> {
+        val parties = if (fromSeller) "a seller to a shopper" else "a shopper to a seller"
+        val action = if (fromSeller) "offering" else "asking for"
         val prompt = """
-            Write a short, polite message (max 40 words) from a shopper to a merchant,
-            asking for "$productName" at ${formatCents(targetPriceCents)} because: $reason.
+            Write a short, polite message (max 40 words) from $parties,
+            $action "$productName" at ${formatCents(targetPriceCents)}.
+            Direction: $reason.
             Friendly, direct, no fake urgency.
         """.trimIndent()
-        return HybridAgent.run(agent = "Negotiation Writer", task = "Draft deal-rescue ask", prompt = prompt)
-    }
-
-    /**
-     * Mediator Agent: a fifth, independent voice that reasons over the
-     * *other agents' public outputs only* — the buyer's decision and the
-     * seller's counter-price — never over either private number. This is
-     * what makes Nego a multi-agent system rather than one prompt reused:
-     * each agent has a distinct role, and the Mediator's job is specifically
-     * to synthesize across the other two without access to either secret.
-     */
-    suspend fun mediatorAgent(
-        productName: String,
-        buyerDecisionKind: BuyerDecisionKind,
-        buyerOfferCents: Int,
-        sellerCounterCents: Int,
-    ): Result<AgentOutcome> {
-        val prompt = """
-            Two independent agents just reasoned about "$productName":
-            the Buyer Agent's decision was "$buyerDecisionKind" on an offer of ${formatCents(buyerOfferCents)},
-            and the Seller Agent countered at ${formatCents(sellerCounterCents)}.
-            In ONE short sentence (max 20 words), as a neutral mediator, say whether
-            these two positions are converging and what should happen next.
-            Do not invent any other numbers.
-        """.trimIndent()
-        return HybridAgent.run(agent = "Mediator Agent", task = "Synthesize buyer + seller positions", prompt = prompt)
+        return HybridAgent.run(agent = "Negotiation Writer", task = "Draft a negotiation message", prompt = prompt)
     }
 
     /** Fun, low-stakes: a one-line celebration for the receipt screen. */
@@ -341,52 +177,74 @@ object NegoAgents {
      * paid, what they saved) — nothing a seller or merchant wouldn't already
      * know from the receipt itself.
      */
+    suspend fun explainCart(lines: List<com.nego.ai.data.CartLine>): Result<AgentOutcome> {
+        val items = lines.joinToString("\n") {
+            "${it.quantity} × ${it.name.take(80)} at ${formatCents(it.unitPriceCents)} each"
+        }
+        val prompt = """
+            Explain this USD shopping cart in two short sentences using only these facts.
+            Items: $items
+            Subtotal: ${formatCents(lines.sumOf { it.unitPriceCents * it.quantity })}.
+            Shipping and taxes are not available. Explain the item subtotal without inventing other costs.
+        """.trimIndent()
+        return HybridAgent.run(agent = "Cart Assistant", task = "Explain items and total", prompt = prompt)
+    }
+
+    suspend fun explainOrder(order: com.nego.ai.data.OrderRecord): Result<AgentOutcome> {
+        val prompt = """
+            Explain this order in one short sentence using these recorded facts.
+            Item: "${order.productName.take(120)}".
+            Status: ${order.paymentLabel}
+            Recorded savings: ${formatCents(order.savedCents)}.
+            Do not infer an order total, shipping, or payment details.
+        """.trimIndent()
+        return HybridAgent.run(
+            agent = "Order Assistant",
+            task = "Explain a purchase record",
+            prompt = prompt,
+            withheld = listOf("paymentId", "captureId"),
+        )
+    }
+
     suspend fun orderInsights(orderCount: Int, totalSavedCents: Int): Result<AgentOutcome> {
         val prompt = """
-            A shopper has completed $orderCount negotiated purchase(s) using this app, saving a
-            combined ${formatCents(totalSavedCents)} versus listed prices.
-            In ONE short, warm sentence, comment on their negotiating track record so far.
-            Do not invent any other numbers.
+            This purchase history has $orderCount order records.
+            Recorded savings are ${formatCents(totalSavedCents)}.
+            Summarize this in one short sentence.
+            Do not invent prices, payment status, trends, or savings.
         """.trimIndent()
         return HybridAgent.run(agent = "Order Insights Agent", task = "Summarize purchase history", prompt = prompt)
     }
 
-    /**
-     * Checkout can add terms (delivery vs. pickup, a delivery fee) that were
-     * never part of the negotiated item price. This re-checks the *full*
-     * total against the buyer's signed limit in plain Kotlin before any
-     * mandate is signed for checkout — the AI only narrates a decision
-     * that's already been made, same split as every other agent here.
-     */
+    /** Narrates the result of a local checkout check using public terms. */
     suspend fun explainCheckoutDecision(
         productName: String,
         chosenLabel: String?,
         totalCents: Int,
-        limitCents: Int,
         approved: Boolean,
-    ): Result<AgentOutcome> {
-        val prompt = if (approved) {
-            """
-                A shopper agreed to buy "$productName". With $chosenLabel added, the total comes to
-                ${formatCents(totalCents)}, which is within their signed limit of ${formatCents(limitCents)}.
-                In ONE short, warm sentence, confirm checkout can proceed at this total.
-                Do not invent any other numbers.
-            """.trimIndent()
-        } else {
-            """
-                A shopper agreed to buy "$productName", but once delivery/pickup terms were added the
-                total reached ${formatCents(totalCents)}, which is OVER their signed limit of
-                ${formatCents(limitCents)}. In ONE short, matter-of-fact sentence, explain checkout was
-                declined and nothing was charged. Do not invent any other numbers.
-            """.trimIndent()
-        }
-        return HybridAgent.run(agent = "Checkout Verifier", task = "Explain checkout total decision", prompt = prompt)
-    }
+    ): Result<AgentOutcome> = HybridAgent.run(
+        agent = "Checkout Verifier",
+        task = "Explain checkout total decision",
+        prompt = checkoutDecisionPrompt(productName, chosenLabel, totalCents, approved),
+        withheld = listOf("buyerLimitCents"),
+    )
 
-    private fun fallbackExplanation(kind: BuyerDecisionKind, productName: String) = when (kind) {
-        BuyerDecisionKind.ACCEPT -> "This offer on $productName works — accepting it."
-        BuyerDecisionKind.COUNTER -> "Close, but let's ask for a bit more on $productName."
-        BuyerDecisionKind.WALK_AWAY -> "This offer on $productName is too far off — walking away."
+    internal fun checkoutDecisionPrompt(
+        productName: String,
+        chosenLabel: String?,
+        totalCents: Int,
+        approved: Boolean,
+    ): String {
+        val terms = chosenLabel ?: "the selected fulfillment"
+        val decision = if (approved) {
+            "The local checkout check approved this total. Say checkout can proceed."
+        } else {
+            "The local checkout check declined this total. Say checkout was blocked and nothing was charged."
+        }
+        return """
+            The checkout total for "$productName" with $terms is ${formatCents(totalCents)}.
+            $decision Explain in one short sentence. Do not invent numbers or mention a spending limit.
+        """.trimIndent()
     }
 
     private fun formatCents(cents: Int): String = "$${cents / 100}.${(cents % 100).toString().padStart(2, '0')}"

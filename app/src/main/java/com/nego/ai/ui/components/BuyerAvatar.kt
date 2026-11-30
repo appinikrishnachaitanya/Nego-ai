@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
  * screen only.
  */
 @Composable
-fun BuyerAvatar(modifier: Modifier = Modifier) {
+fun BuyerAvatar(modifier: Modifier = Modifier, onSignedOut: () -> Unit = {}) {
     var showDialog by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var signingIn by remember { mutableStateOf(false) }
@@ -191,7 +191,7 @@ fun BuyerAvatar(modifier: Modifier = Modifier) {
                             scope.launch {
                                 NegoAuth.signOut(context)
                                 showDialog = false
-                                refreshKey++
+                                onSignedOut()
                             }
                         }) { Text("Sign out", color = NegoRose) }
                     }

@@ -35,12 +35,15 @@ private class InMemoryCookieJar : CookieJar {
 
 object BackendClient {
 
-    val api: BackendApi by lazy {
+    val api: BackendApi by lazy { createApi() }
+    val discoveryApi: BackendApi by lazy { createApi() }
+
+    private fun createApi(): BackendApi {
         val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
 
         val logging = HttpLoggingInterceptor().apply {
             level = if (BuildConfig.DEBUG) {
-                HttpLoggingInterceptor.Level.BODY
+                HttpLoggingInterceptor.Level.BASIC
             } else {
                 HttpLoggingInterceptor.Level.NONE
             }
@@ -63,7 +66,7 @@ object BackendClient {
             .writeTimeout(30, TimeUnit.SECONDS)
             .build()
 
-        Retrofit.Builder()
+        return Retrofit.Builder()
             .baseUrl(BuildConfig.BACKEND_URL)
             .client(client)
             .addConverterFactory(MoshiConverterFactory.create(moshi))

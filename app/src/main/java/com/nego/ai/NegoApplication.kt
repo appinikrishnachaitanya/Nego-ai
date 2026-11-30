@@ -7,10 +7,12 @@ import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 import com.google.firebase.initialize
 import com.nego.ai.BuildConfig
+import com.nego.ai.data.Cart
 
 class NegoApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        Cart.initialize(this)
         Firebase.initialize(context = this)
 
         // Required by the hackathon rules. Debug builds use the Debug provider so judges
