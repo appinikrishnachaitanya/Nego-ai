@@ -57,13 +57,13 @@ import java.util.Locale
 
 /**
  * Purchase history for this signed-in identity — anonymous or Google (see
- * [com.nego.ai.data.NegoAuth]). Every completed negotiation's receipt is
- * recorded here, so "what did I actually pay, and what did I save" survives
- * past the one Receipt screen that showed it in the moment.
+ * [com.nego.ai.data.NegoAuth]). Includes cart checkout receipts and paid
+ * marketplace offers for the same buyer.
  */
 @Composable
-fun OrdersScreen(onBack: () -> Unit, viewModel: OrdersViewModel = viewModel()) {
+internal fun OrdersScreen(onBack: () -> Unit, onOpenMarketOrder: (String) -> Unit, viewModel: OrdersViewModel = viewModel()) {
     val state by viewModel.state.collectAsState()
+    val count = state.orders.size + state.marketplaceOrders.size
 
     Scaffold(
         topBar = { ShopTopBar("Orders", onBack) },
@@ -72,14 +72,15 @@ fun OrdersScreen(onBack: () -> Unit, viewModel: OrdersViewModel = viewModel()) {
             state.loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = NegoViolet)
             }
-            state.error != null -> Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
-                Text("Couldn't load your orders: ${state.error}", color = NegoRose)
+            state.error != null && count == 0 -> Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+                Text(state.error.orEmpty(), color = NegoRose)
                 Button(onClick = viewModel::load, modifier = Modifier.padding(top = 12.dp)) { Text("Try again") }
             }
-            state.orders.isEmpty() -> Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            count == 0 -> Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("No orders yet", color = NegoTextPrimary, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Completed orders will appear here.",
+                    if (state.guest) "Completed orders appear here for your current guest session."
+                    else "Completed orders for this account will appear here.",
                     color = NegoTextSecondary,
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -90,11 +91,16 @@ fun OrdersScreen(onBack: () -> Unit, viewModel: OrdersViewModel = viewModel()) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item {
-                    val count = state.orders.size
                     ShopHero("Purchase history", "$count ${if (count == 1) "order" else "orders"}", Icons.Filled.Receipt)
                 }
+                state.error?.let { message ->
+                    item {
+                        Text(message, color = NegoRose)
+                        TextButton(onClick = viewModel::load) { Text("Try again") }
+                    }
+                }
                 item {
-                    key(state.orders) {
+                    key(state.orders, state.marketplaceOrders) {
                         val savings = state.orders.sumOf { it.savedCents }
                         AiExplanationCard(
                             title = "Order insights",
@@ -102,8 +108,13 @@ fun OrdersScreen(onBack: () -> Unit, viewModel: OrdersViewModel = viewModel()) {
                             action = "Generate insights",
                             fallbackDisclosure = "your order counts and combined savings",
                         ) {
-                            NegoAgents.orderInsights(state.orders.size, savings)
+                            NegoAgents.orderInsights(count, savings)
                         }
+                    }
+                }
+                items(state.marketplaceOrders, key = { "market-${it.id}" }) { order ->
+                    MarketOfferCard(order) {
+                        TextButton(onClick = { onOpenMarketOrder(order.id) }) { Text("View order summary") }
                     }
                 }
                 items(state.orders, key = { it.id }) { order ->

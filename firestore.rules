@@ -232,6 +232,7 @@ service cloud.firestore {
    // Joined deals are readable only by their two participants.
    allow get: if request.auth != null
     && (request.auth.uid in [resource.data.buyerUid, resource.data.sellerUid] || inviteIsOpen());
+   allow list: if request.auth != null && resource.data.buyerUid == request.auth.uid;
    allow create: if request.auth != null && code.matches('^[0-9a-f]{32}$')
     && validDeal(request.resource.data)
     && request.resource.data.buyerUid == request.auth.uid

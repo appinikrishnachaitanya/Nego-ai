@@ -50,6 +50,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,9 +72,11 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,8 +89,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nego.ai.data.Cart
+import com.nego.ai.data.MarketListing
+import com.nego.ai.data.Marketplace
 import com.nego.ai.data.NegoAuth
 import com.nego.ai.data.model.CatalogProduct
+import com.nego.ai.ui.components.MarketActionRow
 import com.nego.ai.ui.components.AgentLaneBadge
 import com.nego.ai.ui.components.ShopHero
 import com.nego.ai.ui.components.BuyerAvatar
@@ -103,6 +109,7 @@ import com.nego.ai.ui.theme.NegoTextSecondary
 import com.nego.ai.ui.theme.NegoViolet
 import com.nego.ai.ui.theme.NegoVioletDeep
 import com.nego.ai.ui.theme.NegoVioletGlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 private enum class ShopTab(val label: String, val icon: ImageVector) {
@@ -124,7 +131,7 @@ fun CatalogScreen(
     onProductChosen: () -> Unit,
     onRequestSellerOffers: (String) -> Unit,
     onSignedOut: () -> Unit,
-    onOpenMarketplace: () -> Unit,
+    onOpenMarketplace: (String?, Boolean) -> Unit,
     onOpenRoutingInspector: () -> Unit,
     onOpenOrders: () -> Unit,
     onOpenCart: () -> Unit,
@@ -207,19 +214,6 @@ fun CatalogScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                 )
                 NavigationDrawerItem(
-                    label = { Text("Sign out") },
-                    icon = { Icon(Icons.Filled.Storefront, contentDescription = null) },
-                    selected = false,
-                    onClick = {
-                        scope.launch {
-                            drawerState.close()
-                            NegoAuth.signOut(context)
-                            onSignedOut()
-                        }
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                )
-                NavigationDrawerItem(
                     label = { Text("Routing Inspector") },
                     icon = { Icon(Icons.Filled.Radar, contentDescription = null) },
                     selected = false,
@@ -258,6 +252,20 @@ fun CatalogScreen(
                     onClick = {
                         scope.launch { drawerState.close() }
                         showHowItWorks = true
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                )
+                HorizontalDivider(color = NegoBorder, modifier = Modifier.padding(vertical = 6.dp))
+                NavigationDrawerItem(
+                    label = { Text("Sign out") },
+                    icon = { Icon(Icons.Filled.Storefront, contentDescription = null) },
+                    selected = false,
+                    onClick = {
+                        scope.launch {
+                            drawerState.close()
+                            NegoAuth.signOut(context)
+                            onSignedOut()
+                        }
                     },
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                 )
@@ -383,9 +391,23 @@ private fun ShopTabContent(
     state: CatalogUiState,
     viewModel: CatalogViewModel,
     onRequestSellerOffers: (String) -> Unit,
-    onOpenMarketplace: () -> Unit,
+    onOpenMarketplace: (String?, Boolean) -> Unit,
 ) {
     val products = state.products
+    var sellerShop by rememberSaveable { mutableStateOf(true) }
+    var sellerQuery by rememberSaveable { mutableStateOf("") }
+    var listingRetry by remember { mutableStateOf(0) }
+    val sellerListings by produceState<Result<List<MarketListing>>?>(null, sellerShop, listingRetry) {
+        value = null
+        if (!sellerShop) return@produceState
+        Marketplace.activeListingUpdates()
+            .catch { value = Result.failure(it) }
+            .collect { value = Result.success(it) }
+    }
+    val matchingListings = sellerListings?.getOrNull().orEmpty().filter { listing ->
+        val query = sellerQuery.trim()
+        listing.name.contains(query, ignoreCase = true) || listing.sellerName.contains(query, ignoreCase = true)
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(146.dp),
         modifier = Modifier.fillMaxSize(),
@@ -395,50 +417,93 @@ private fun ShopTabContent(
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ShopHero("Shop the catalog", "Search live retailer listings or tell sellers what you’re looking for.", Icons.Filled.Storefront)
+                ShopHero("Shop the catalog", "Browse seller inventory or search live retailer listings.", Icons.Filled.Storefront)
                 OfflineBanner(online = state.online)
-                Button(onClick = onOpenMarketplace) { Text("Shop from Nego sellers") }
-                OutlinedButton(onClick = { onRequestSellerOffers(state.query.trim()) }) {
-                    Text("Request an item from sellers")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = sellerShop, onClick = { sellerShop = true },
+                        label = { Text("Shop from Nego sellers") })
+                    FilterChip(selected = !sellerShop, onClick = { sellerShop = false },
+                        label = { Text("Retailers") })
                 }
-
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (sellerShop) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { onOpenMarketplace(null, true) }) { Text("Offers I sent") }
+                        TextButton(onClick = { onRequestSellerOffers(sellerQuery.trim()) }) { Text("Request an item") }
+                    }
                     OutlinedTextField(
-                        value = state.query,
-                        onValueChange = viewModel::setQuery,
-                        modifier = Modifier.weight(1f),
-                        placeholder = {
-                            Text(
-                                "Search products...",
-                                color = NegoTextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
+                        value = sellerQuery,
+                        onValueChange = { sellerQuery = it.take(80) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Search seller products or stores") },
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                        shape = RoundedCornerShape(16.dp),
                     )
-                    Button(onClick = viewModel::search, enabled = !state.searching && state.query.isNotBlank()) {
-                        Text(if (state.searching) "..." else "Search")
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = state.query,
+                            onValueChange = viewModel::setQuery,
+                            modifier = Modifier.weight(1f),
+                            placeholder = {
+                                Text(
+                                    "Search retailer listings...",
+                                    color = NegoTextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                            shape = RoundedCornerShape(16.dp),
+                        )
+                        Button(onClick = viewModel::search, enabled = !state.searching && state.query.isNotBlank()) {
+                            Text(if (state.searching) "..." else "Search")
+                        }
                     }
-                }
 
-                state.discoveryResult?.let { result ->
-                    Card(colors = CardDefaults.cardColors(containerColor = NegoSurfaceRaised), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(14.dp)) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                AgentLaneBadge(result.parseLane)
-                                AgentLaneBadge(result.summaryLane)
+                    state.discoveryResult?.let { result ->
+                        Card(colors = CardDefaults.cardColors(containerColor = NegoSurfaceRaised), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), shape = RoundedCornerShape(14.dp)) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AgentLaneBadge(result.parseLane)
+                                    AgentLaneBadge(result.summaryLane)
+                                }
+                                Text(result.summary, color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
+                                TextButton(onClick = viewModel::clearSearch) { Text("Clear", color = NegoViolet) }
                             }
-                            Text(result.summary, color = NegoTextPrimary, style = MaterialTheme.typography.bodyMedium)
-                            TextButton(onClick = viewModel::clearSearch) { Text("Clear", color = NegoViolet) }
                         }
                     }
                 }
             }
         }
         when {
+            sellerShop -> {
+                when {
+                    sellerListings == null -> item(span = { GridItemSpan(maxLineSpan) }) {
+                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                    sellerListings?.isFailure == true -> item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column {
+                            Text("Couldn’t load seller products.", color = NegoRose)
+                            TextButton(onClick = { listingRetry++ }) { Text("Try again") }
+                        }
+                    }
+                    matchingListings.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(if (sellerQuery.isBlank()) "No published products are in stock yet."
+                            else "No seller products or stores match your search.")
+                    }
+                    else -> items(matchingListings, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { listing ->
+                        MarketActionRow(
+                            title = listing.name,
+                            detail = "${listing.sellerName} · ${formatCentsCart(listing.priceCents)} each · ${listing.stock} in stock",
+                            icon = Icons.Filled.Storefront,
+                            onClick = { onOpenMarketplace(listing.id, false) },
+                        )
+                    }
+                }
+            }
             state.searching -> item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()

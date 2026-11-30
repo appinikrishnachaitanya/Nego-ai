@@ -73,7 +73,14 @@ fun NegoNavGraph(navController: NavHostController = rememberNavController(), sel
                     )
                 },
                 onSignedOut = { navController.popBackStack(Routes.WELCOME, inclusive = false) },
-                onOpenMarketplace = { navController.navigate(Routes.MARKET_SHOP) },
+                onOpenMarketplace = { listingId, showOffers ->
+                    val route = when {
+                        showOffers -> "${Routes.MARKET_SHOP}?showOffers=true"
+                        listingId != null -> "${Routes.MARKET_SHOP}?listingId=${Uri.encode(listingId)}"
+                        else -> Routes.MARKET_SHOP
+                    }
+                    navController.navigate(route)
+                },
                 onOpenRoutingInspector = { navController.navigate(Routes.ROUTING_INSPECTOR) },
                 onOpenOrders = { navController.navigate(Routes.ORDERS) },
                 onOpenCart = { navController.navigate(Routes.CART) },
@@ -87,7 +94,10 @@ fun NegoNavGraph(navController: NavHostController = rememberNavController(), sel
             )
         }
         composable(Routes.LIVE_DEAL) {
-            LiveDealScreen(onBack = { navController.popBackStack() })
+            LiveDealScreen(
+                onBack = { navController.popBackStack() },
+                onRequestSellerOffers = { navController.navigate(Routes.DIRECT_REQUEST) },
+            )
         }
         composable("${Routes.DIRECT_REQUEST}/{product}") { entry ->
             LiveDealScreen(
@@ -133,10 +143,25 @@ fun NegoNavGraph(navController: NavHostController = rememberNavController(), sel
                 initialOffers = entry.arguments?.getBoolean("inbox") == true,
             )
         }
-        composable(Routes.MARKET_SHOP) {
+        composable(
+            "${Routes.MARKET_SHOP}?listingId={listingId}&showOffers={showOffers}",
+            arguments = listOf(
+                navArgument("listingId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("showOffers") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
+            ),
+        ) { entry ->
             MarketShoppingScreen(
                 onBack = { navController.popBackStack() },
                 onOpenOrder = { offerId -> navController.navigate("${Routes.MARKET_ORDER}/${Uri.encode(offerId)}") },
+                initialListingId = entry.arguments?.getString("listingId"),
+                initialShowOffers = entry.arguments?.getBoolean("showOffers") == true,
             )
         }
         composable("${Routes.MARKET_ORDER}/{offerId}") { entry ->
@@ -159,7 +184,10 @@ fun NegoNavGraph(navController: NavHostController = rememberNavController(), sel
             )
         }
         composable(Routes.ORDERS) {
-            OrdersScreen(onBack = { navController.popBackStack() })
+            OrdersScreen(
+                onBack = { navController.popBackStack() },
+                onOpenMarketOrder = { offerId -> navController.navigate("${Routes.MARKET_ORDER}/${Uri.encode(offerId)}") },
+            )
         }
         composable(Routes.NEGOTIATION) {
             LiveDealScreen(

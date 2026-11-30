@@ -6,6 +6,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 internal data class MarketSettings(val name: String = "", val notifications: Boolean = false, val autoAccept: Boolean = false)
@@ -53,12 +55,25 @@ internal object Marketplace {
         )).await()
     }
 
+    private val publishedListings get() = listings.whereEqualTo("active", true)
+
     suspend fun activeListings(): List<MarketListing> {
         val uid = NegoAuth.ensureSignedIn().uid
-        return listings.whereEqualTo("active", true).get().await().documents
-            .mapNotNull { it.toListing() }.filter { it.stock > 0 && it.sellerUid != uid }
-            .sortedWith(compareBy({ it.name.lowercase() }, { it.priceCents }))
+        return publishedListings.get().await().documents.toAvailableListings(uid)
     }
+
+    fun activeListingUpdates() = callbackFlow {
+        val uid = NegoAuth.ensureSignedIn().uid
+        val listener = publishedListings.addSnapshotListener { snapshot, error ->
+            if (error != null) close(error)
+            else if (snapshot != null) trySend(snapshot.documents.toAvailableListings(uid))
+        }
+        awaitClose { listener.remove() }
+    }
+
+    private fun List<DocumentSnapshot>.toAvailableListings(uid: String) =
+        mapNotNull { it.toListing() }.filter { it.stock > 0 && it.sellerUid != uid }
+            .sortedWith(compareBy({ it.name.lowercase() }, { it.priceCents }))
 
     suspend fun sellerListings(uid: String): List<MarketListing> =
         listings.whereEqualTo("sellerUid", uid).get().await().documents.mapNotNull { it.toListing() }
@@ -109,6 +124,12 @@ internal object Marketplace {
             Firebase.auth.currentUser?.uid != buyerUid) return null
         return document.toOffer()?.takeIf { it.status == "accepted" }
     }
+
+    suspend fun paidBuyerOrders(uid: String): List<MarketOffer> =
+        offers.whereEqualTo("buyerUid", uid).whereEqualTo("paymentStatus", "paid")
+            .get().await().documents
+            .sortedByDescending { it.getTimestamp("createdAt") }
+            .mapNotNull { it.toOffer()?.takeIf { offer -> offer.status == "accepted" } }
 
     suspend fun respond(offer: MarketOffer, accept: Boolean) {
         val ref = offers.document(offer.id)

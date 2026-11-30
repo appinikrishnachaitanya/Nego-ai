@@ -1,5 +1,6 @@
 package com.nego.ai.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +14,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -49,6 +52,7 @@ import com.nego.ai.data.NegoAuth
 import com.nego.ai.data.SavedDeals
 import com.nego.ai.data.fitsDealLimit
 import com.nego.ai.ui.components.AiExplanationCard
+import com.nego.ai.ui.components.MarketActionRow
 import com.nego.ai.ui.components.ShopHero
 import com.nego.ai.ui.components.ShopTopBar
 import kotlinx.coroutines.CancellationException
@@ -66,6 +70,7 @@ fun LiveDealScreen(
     postToSellers: Boolean = false,
     initialDealCode: String = "",
     sellerMode: Boolean = false,
+    onRequestSellerOffers: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -85,8 +90,24 @@ fun LiveDealScreen(
     var working by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     var issue by remember { mutableStateOf<String?>(null) }
+    var showMyOffers by rememberSaveable { mutableStateOf(false) }
+    var inbox by remember { mutableStateOf<Result<List<LiveDeal>>?>(null) }
+    var inboxRetry by remember { mutableStateOf(0) }
     val entryRole = if (sellerMode) DealRole.SELLER else DealRole.BUYER
     val visibleSavedDeals = savedDeals.filter { it.role == entryRole }
+
+    LaunchedEffect(showMyOffers, inboxRetry, sellerMode) {
+        if (!showMyOffers || sellerMode) return@LaunchedEffect
+        inbox = null
+        try {
+            val buyer = NegoAuth.ensureSignedIn()
+            LiveDeals.observeBuyerDeals(buyer.uid).collect { inbox = Result.success(it) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            inbox = Result.failure(error)
+        }
+    }
 
     fun runAction(action: suspend () -> Unit) {
         if (working) return
@@ -173,6 +194,10 @@ fun LiveDealScreen(
         copied = false
     }
 
+    BackHandler(enabled = code.isNotEmpty() && showMyOffers && initialDealCode.isBlank() && !working) {
+        closeDeal()
+    }
+
     Scaffold(topBar = { ShopTopBar("Live deal", onBack) }) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
@@ -180,13 +205,26 @@ fun LiveDealScreen(
         ) {
             val current = deal
             val role = current?.roleOf(uid)
-            if (code.isEmpty()) {
+            if (code.isEmpty() && !sellerMode) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !showMyOffers, onClick = { showMyOffers = false },
+                        label = { Text(if (postToSellers) "Create request" else "Create deal") })
+                    FilterChip(selected = showMyOffers, onClick = { showMyOffers = true },
+                        label = { Text("My offers") })
+                }
+            }
+            if (code.isEmpty() && showMyOffers && !sellerMode) {
+                BuyerLiveOffers(inbox, onRetry = { inboxRetry++ }, onOpen = { code = it })
+            } else if (code.isEmpty()) {
                 if (postToSellers) {
                     ShopHero("Get offers from sellers", "Approved sellers can see your item and opening offer for 24 hours. Your maximum stays on this phone.", Icons.Filled.Handshake)
                 } else if (sellerMode) {
                     ShopHero("Your selling deals", "Reopen a selling deal or join one with the buyer’s invite.", Icons.Filled.Handshake)
                 } else {
                     ShopHero("Your buying deals", "Start a private deal with a seller or reopen a deal you started.", Icons.Filled.Handshake)
+                    onRequestSellerOffers?.let {
+                        OutlinedButton(onClick = it, enabled = !working) { Text("Request offers from sellers") }
+                    }
                 }
                 if (!postToSellers && visibleSavedDeals.isNotEmpty()) {
                     Text("Saved deals on this device", style = MaterialTheme.typography.titleLarge)
@@ -265,7 +303,7 @@ fun LiveDealScreen(
                     activeMatch != null -> DealMatchRound(current, role, activeMatch, limit, { limit = it }, working, ::runAction)
                     current.sellerUid.isEmpty() && current.directRequest -> {
                         Text("Posted to the seller board", style = MaterialTheme.typography.titleMedium)
-                        Text("You can leave this screen. Open your saved deal to check for a seller’s response.")
+                        Text("Open My offers in Live deals to check for a seller’s response.")
                     }
                     current.sellerUid.isEmpty() -> {
                         Card(Modifier.fillMaxWidth()) {
@@ -353,7 +391,10 @@ fun LiveDealScreen(
                     }, enabled = !working) { Text("Reconnect") }
                 }
                 TextButton(
-                    onClick = { if (postToSellers || initialDealCode.isNotEmpty()) onBack() else closeDeal() },
+                    onClick = {
+                        if (initialDealCode.isNotEmpty() || (postToSellers && !showMyOffers)) onBack()
+                        else closeDeal()
+                    },
                     enabled = !working,
                 ) { Text("Back to deals") }
             }
@@ -361,6 +402,48 @@ fun LiveDealScreen(
             issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             matchIssue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
+    }
+}
+
+@Composable
+private fun BuyerLiveOffers(
+    inbox: Result<List<LiveDeal>>?,
+    onRetry: () -> Unit,
+    onOpen: (String) -> Unit,
+) {
+    Text("Offers from sellers", style = MaterialTheme.typography.titleLarge)
+    if (inbox == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    if (inbox.isFailure) {
+        Text("Couldn’t load your seller offers.", color = MaterialTheme.colorScheme.error)
+        OutlinedButton(onClick = onRetry) { Text("Try again") }
+        return
+    }
+    val deals = inbox.getOrThrow()
+    val responses = deals.filter { it.sellerUid.isNotBlank() }.sortedBy {
+        when {
+            it.accepted -> 2
+            it.offeredBy == DealRole.SELLER -> 0
+            else -> 1
+        }
+    }
+    val requests = deals.filter { it.directRequest && it.sellerUid.isBlank() }
+    if (responses.isEmpty()) Text("Seller replies to your requests and Live Deals will appear here.")
+    responses.forEach { deal ->
+        val status = when {
+            deal.accepted -> "Agreed price"
+            deal.offeredBy == DealRole.SELLER -> "Seller offer"
+            else -> "Waiting for seller · your offer"
+        }
+        MarketActionRow(deal.item, "$status · ${formatCentsCart(deal.offerCents)}", Icons.Filled.Handshake,
+            onClick = { onOpen(deal.code) })
+    }
+    if (requests.isNotEmpty()) Text("Requests waiting for a seller", style = MaterialTheme.typography.titleMedium)
+    requests.forEach { deal ->
+        MarketActionRow(deal.item, "Opening offer · ${formatCentsCart(deal.offerCents)}", Icons.Filled.Handshake,
+            onClick = { onOpen(deal.code) })
     }
 }
 

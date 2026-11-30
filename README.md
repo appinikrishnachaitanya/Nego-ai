@@ -7,12 +7,14 @@ for live Channel3 retailer search and merchant checkout.
 
 ## Shop and negotiate
 
-- **Shop from Nego sellers** shows published products and prices. When multiple
-  stores list the same product, the buyer chooses where to send the offer.
-  Buyers can track their offers in **My offers**.
-- **Get offers** lets buyers share an item and opening price with approved
-  sellers. A seller can respond directly from the seller workspace, opening a
-  Live Deal. Buyers can return to it from **Live deals**.
+- **Shop** opens on **Shop from Nego sellers**. Search all published, in-stock
+  listings by product or store name, then open a specific listing to send an
+  offer. **Offers I sent** tracks those marketplace offers. **Retailers** opens
+  the separate retailer search.
+- **Live deals → Request offers from sellers** shares an item and opening price
+  with approved sellers. When a seller responds from the buyer request board,
+  the buyer can find the reply and reopen the negotiation in
+  **Live deals → My offers**.
 - **Private Live Deals** let two people join by invite code. Each person can
   enter a private price limit that stays on their phone. They can exchange
   offers, or use **Deal Match** to find mutually acceptable terms. Agreement
@@ -21,7 +23,7 @@ for live Channel3 retailer search and merchant checkout.
   checkout, open **Cart → Review cart → Request seller offer**, then accept a
   merchant quote and review the signed checkout terms before continuing to
   PayPal Sandbox. For an accepted marketplace offer, the buyer opens
-  **My offers → Review order and pay** to see the agreed terms and start checkout.
+  **Shop → Offers I sent → Review order and pay** to see the agreed terms and start checkout.
   After paying, **View order summary** reopens those terms and the payment status.
 
 ## Hybrid AI

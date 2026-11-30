@@ -126,6 +126,20 @@ internal object LiveDeals {
 
     suspend fun loadSaved(code: String): LiveDeal = room(code).get().await().toDeal()
 
+    fun observeBuyerDeals(uid: String): Flow<List<LiveDeal>> = callbackFlow {
+        val registration = Firebase.firestore.collection("liveDeals")
+            .whereEqualTo("buyerUid", uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(error)
+                } else if (snapshot != null) {
+                    trySend(snapshot.documents.sortedByDescending { it.getTimestamp("createdAt") }
+                        .mapNotNull { document -> runCatching { document.toDeal() }.getOrNull() })
+                }
+            }
+        awaitClose { registration.remove() }
+    }
+
     fun observe(code: String): Flow<LiveDeal> = callbackFlow {
         val registration = room(code).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {

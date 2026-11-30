@@ -59,11 +59,16 @@ import java.math.BigDecimal
 import java.util.Locale
 
 @Composable
-internal fun MarketShoppingScreen(onBack: () -> Unit, onOpenOrder: (String) -> Unit) {
+internal fun MarketShoppingScreen(
+    onBack: () -> Unit,
+    onOpenOrder: (String) -> Unit,
+    initialListingId: String?,
+    initialShowOffers: Boolean,
+) {
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var selected by remember { mutableStateOf<MarketListing?>(null) }
-    var showOffers by rememberSaveable { mutableStateOf(false) }
+    var showOffers by rememberSaveable { mutableStateOf(initialShowOffers) }
     var listings by remember { mutableStateOf<List<MarketListing>>(emptyList()) }
     var offers by remember { mutableStateOf<List<MarketOffer>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
@@ -91,7 +96,15 @@ internal fun MarketShoppingScreen(onBack: () -> Unit, onOpenOrder: (String) -> U
         else listings = Marketplace.activeListings()
     }
 
-    LaunchedEffect(Unit) { runAction { refresh() } }
+    LaunchedEffect(initialListingId) {
+        runAction {
+            refresh()
+            if (!showOffers && initialListingId != null) {
+                selected = listings.firstOrNull { it.id == initialListingId }
+                if (selected == null) issue = "This listing is no longer available."
+            }
+        }
+    }
     Scaffold(topBar = {
         ShopTopBar(if (showOffers) "My offers" else "Shop from Nego sellers", onBack) {
             IconButton(enabled = !busy, onClick = { runAction { refresh() } }) {

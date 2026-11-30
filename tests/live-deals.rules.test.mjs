@@ -105,6 +105,15 @@ await update(buyer, { accepted: true, revision: 2 }, 200, 'Buyer accepts the exa
 await update(seller, { offerCents: 8500, offeredBy: 'SELLER', revision: 3 }, 403, 'Accepted deals cannot be changed');
 const final = await call(`${firestore}/${room}`, seller, 200, 'Seller sees the agreement');
 assert.equal((await final.json()).fields.offerCents.integerValue, '8400');
+const buyerInboxQuery = { method: 'POST', body: JSON.stringify({ structuredQuery: {
+    from: [{ collectionId: 'liveDeals' }],
+    where: { fieldFilter: { field: { fieldPath: 'buyerUid' }, op: 'EQUAL', value: encodeValue(buyer.localId) } },
+} }) };
+const buyerInbox = await call(`${firestore}:runQuery`, buyer, 200, 'Buyer can list their own Live Deals inbox', buyerInboxQuery);
+const [received] = await buyerInbox.json();
+assert.equal(received.document.name, name);
+assert.equal(received.document.fields.offeredBy.stringValue, 'SELLER');
+await call(`${firestore}:runQuery`, outsider, 403, 'Another buyer cannot list this buyer’s Live Deals', buyerInboxQuery);
 
 function commit(user, writes, expected, label) {
     return call(`${firestore}:commit`, user, expected, label, {
@@ -317,5 +326,17 @@ await commit(buyer, [fakePaid], 403, 'Buyer cannot mark their offer paid');
 await commit(approved, [fakePaid], 403, 'Seller cannot mark their offer paid');
 await commit(buyer, [createMarket(`marketPayments/${marketOfferIdA}`, { captureId: 'fake' })], 403,
     'Clients cannot create a provider payment record');
+await commit({ idToken: 'owner' }, [fakePaid], 200, 'Payment backend marks the verified offer paid');
+const paidQuery = await call(`${firestore}:runQuery`, buyer, 200, 'Buyer can load their paid marketplace orders', {
+    method: 'POST',
+    body: JSON.stringify({ structuredQuery: {
+        from: [{ collectionId: 'marketOffers' }],
+        where: { compositeFilter: { op: 'AND', filters: [
+            { fieldFilter: { field: { fieldPath: 'buyerUid' }, op: 'EQUAL', value: encodeValue(buyer.localId) } },
+            { fieldFilter: { field: { fieldPath: 'paymentStatus' }, op: 'EQUAL', value: encodeValue('paid') } },
+        ] } },
+    } }),
+});
+assert.deepEqual((await paidQuery.json()).map(row => row.document?.name?.split('/').at(-1)), [marketOfferIdA]);
 await commit(approved, [acceptB, updateMarket(inventoryPath, { stock: 0, lastReservationId: marketOfferIdB })],
     403, 'A later acceptance cannot oversell the last unit');

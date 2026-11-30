@@ -22,9 +22,7 @@ data class OrderRecord(
 
 /**
  * Purchase history, scoped to this signed-in identity (anonymous or Google)
- * via [NegoAuth] — a guest's history stays with that anonymous identity
- * unless they later sign in with Google, same tradeoff every "continue as
- * guest" app makes.
+ * via [NegoAuth]. A guest's history stays with that anonymous Firebase UID.
  */
 object OrderHistory {
     private fun collection() = Firebase.firestore.collection("orders")
@@ -43,8 +41,7 @@ object OrderHistory {
         ).await()
     }
 
-    suspend fun fetchOrders(): List<OrderRecord> {
-        val uid = Firebase.auth.currentUser?.uid ?: return emptyList()
+    suspend fun fetchOrders(uid: String): List<OrderRecord> {
         val snapshot = collection()
             .whereEqualTo("buyerUid", uid)
             .orderBy("timestampMs", Query.Direction.DESCENDING)
