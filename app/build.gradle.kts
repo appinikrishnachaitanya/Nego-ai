@@ -32,13 +32,11 @@ android {
     buildTypes {
         debug {
             buildConfigField("String", "BACKEND_URL", "\"https://shopside-backend-api-40155209903.us-central1.run.app\"")
-            buildConfigField("Boolean", "USE_APP_CHECK_DEBUG", "true")
         }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("String", "BACKEND_URL", "\"https://shopside-backend-api-40155209903.us-central1.run.app\"")
-            buildConfigField("Boolean", "USE_APP_CHECK_DEBUG", "false")
         }
     }
 
@@ -88,14 +86,14 @@ dependencies {
     implementation("com.google.firebase:firebase-firestore-ktx")
     implementation("com.google.firebase:firebase-functions")
     implementation("com.google.firebase:firebase-messaging")
-    implementation("com.google.firebase:firebase-appcheck-playintegrity")
+    releaseImplementation("com.google.firebase:firebase-appcheck-playintegrity:20.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
     // Firebase AI Logic + on-device (Gemini Nano) hybrid inference.
     // NOT in the BoM yet (per official docs) — version pinned explicitly.
     implementation("com.google.firebase:firebase-ai:18.2.0")
     implementation("com.google.firebase:firebase-ai-ondevice:16.0.0-beta08")
-    implementation("com.google.firebase:firebase-appcheck-debug:20.1.0")
+    debugImplementation("com.google.firebase:firebase-appcheck-debug:20.1.0")
     implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation("com.google.guava:guava:31.0.1-android")
     implementation("org.reactivestreams:reactive-streams:1.0.4")

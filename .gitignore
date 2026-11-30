@@ -35,6 +35,7 @@ replay_pid*
 build/
 .gradle/
 local.properties
+.nego-signing/
 .cxx/
 captures/
 .externalNativeBuild/
